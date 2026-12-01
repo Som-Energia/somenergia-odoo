@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 import ast
+import asyncio
 from datetime import timedelta
 import json
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
-import requests
+import aiohttp
 from lxml import etree
 
 from odoo import fields
@@ -42,14 +44,19 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
         return lead, self._events(lead)
 
     def _session(self, mock_session, status=200, body=b'', content_type='application/json'):
-        session = mock_session.return_value.__enter__.return_value
-        response = requests.Response()
-        response.status_code = status
-        response._content = body
-        response._content_consumed = True
-        response.encoding = 'utf-8'
-        response.headers['Content-Type'] = content_type
-        session.post.return_value.__enter__.return_value = response
+        session = MagicMock()
+        mock_session.return_value.__aenter__.return_value = session
+        response = SimpleNamespace(
+            status=status, charset='utf-8', headers={'Content-Type': content_type},
+            content=MagicMock(),
+        )
+
+        async def chunks(size):
+            for offset in range(0, len(body), size):
+                yield body[offset:offset + size]
+
+        response.content.iter_chunked.side_effect = chunks
+        session.post.return_value.__aenter__.return_value = response
         return session
 
     def _due(self, event):
@@ -58,7 +65,7 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
     def test_won_payload_is_snapshot_and_trigger_never_calls_http(self):
         lead, _ = self._receive()
         lead.lost_reason_id = self.loss_reason
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             lead.write({'stage_id': self.won_stage.id})
             http.assert_not_called()
         event = self._events(lead)
@@ -123,7 +130,7 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
         _, event = self._win()
         # Simulate a callback snapshot created under the previous contract.
         event.closing_reason = False
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             session = self._session(http)
             self.Callback._cron_send_callbacks()
         self.assertEqual(session.post.call_args.kwargs['json']['closing_reason'], '')
@@ -217,54 +224,45 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
         })
         self.assertFalse(integration.sudo().callback_enabled)
 
-    def test_prepared_http_request_contains_json_bearer_and_verifies_tls(self):
-        _, event = self._win()
-        response = requests.Response()
-        response.status_code = 200
-        response._content = b''
-        response._content_consumed = True
-        with patch('requests.sessions.get_netrc_auth') as netrc, patch(
-                'requests.Session.send', return_value=response) as send:
+    def test_callback_client_uses_one_total_timeout_and_verified_tls(self):
+        self._win()
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
+            session = self._session(http)
             self.Callback._cron_send_callbacks()
-        netrc.assert_not_called()
-        prepared = send.call_args.args[0]
-        self.assertEqual(prepared.method, 'POST')
-        self.assertEqual(prepared.url, self.integration.callback_url)
-        self.assertEqual(prepared.headers['Authorization'], 'Bearer outbound-test-token')
-        self.assertEqual(prepared.headers['Content-Type'], 'application/json')
-        self.assertEqual(prepared.headers['Idempotency-Key'], event.event_key)
-        self.assertEqual(json.loads(prepared.body), event._payload())
-        self.assertTrue(send.call_args.kwargs['verify'])
-        self.assertFalse(send.call_args.kwargs['allow_redirects'])
-        self.assertEqual(event.state, 'sent')
+        options = http.call_args.kwargs
+        self.assertEqual(options['timeout'].total, 10)
+        self.assertEqual(options['timeout'].ceil_threshold, float('inf'))
+        self.assertFalse(options['trust_env'])
+        self.assertTrue(session.post.call_args.kwargs['ssl'])
+        self.assertFalse(session.post.call_args.kwargs['allow_redirects'])
 
     def test_delivery_uses_bearer_json_timeout_and_stable_idempotency_key(self):
         _, event = self._win()
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             session = self._session(http, status=201)
             self.Callback._cron_send_callbacks()
-        self.assertFalse(session.trust_env)
+        self.assertFalse(http.call_args.kwargs['trust_env'])
         session.post.assert_called_once_with(
             self.integration.callback_url, json=event._payload(),
             headers={
                 'Authorization': 'Bearer outbound-test-token', 'Idempotency-Key': event.event_key,
             },
-            timeout=(3.05, 10), allow_redirects=False, stream=True,
+            allow_redirects=False, ssl=True,
         )
         self.assertEqual(event.state, 'sent')
         self.assertEqual(event.attempts, 1)
         self.assertEqual(event.http_status, 201)
         self.assertTrue(event.sent_at)
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             self.Callback._cron_send_callbacks()
             http.assert_not_called()
 
     def test_transient_error_retry_preserves_payload_key_and_closing_date(self):
         _, event = self._win()
         payload, key = event._payload(), event.event_key
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             session = self._session(http)
-            session.post.side_effect = requests.Timeout('private-token-and-payload')
+            session.post.side_effect = asyncio.TimeoutError('private-token-and-payload')
             self.Callback._cron_send_callbacks()
         self.assertEqual(event.state, 'pending')
         self.assertEqual(event.last_error, 'timeout')
@@ -272,7 +270,7 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
         self.assertGreater(event.next_attempt, fields.Datetime.now())
         self._due(event)
         self.integration.callback_token = 'rotated-token'
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             session = self._session(http, status=204)
             self.Callback._cron_send_callbacks()
             self.assertEqual(session.post.call_args.kwargs['json'], payload)
@@ -289,21 +287,21 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
         second = self._events(lead)[1]
         for attempt in range(5):
             self._due(first)
-            with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+            with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
                 session = self._session(http, status=503)
                 self.Callback._cron_send_callbacks()
                 session.post.assert_called_once()
             self.assertEqual(first.attempts, attempt + 1)
             self.assertEqual(second.attempts, 0)
         self.assertEqual(first.state, 'failed')
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             self.Callback._cron_send_callbacks()
             http.assert_not_called()
         key = first.event_key
         first.with_user(self.manager).action_retry()
         self.assertEqual(first.event_key, key)
         self.assertEqual(first.attempts, 0)
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             session = self._session(http)
             self.Callback._cron_send_callbacks()
             self.assertEqual(first.state, 'sent')
@@ -318,7 +316,7 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
         _, event = self._win()
         for status in (301, 401, 429, 500):
             self._due(event)
-            with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+            with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
                 self._session(http, status=status)
                 self.Callback._cron_send_callbacks()
             self.assertEqual(event.state, 'pending')
@@ -327,9 +325,9 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
 
     def test_network_failure_does_not_store_exception_details(self):
         _, event = self._win()
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             session = self._session(http)
-            session.post.side_effect = requests.ConnectionError('secret-token')
+            session.post.side_effect = aiohttp.ClientConnectionError('secret-token')
             self.Callback._cron_send_callbacks()
         self.assertEqual(event.last_error, 'request_error')
         self.assertEqual(event.http_status, 0)
@@ -338,12 +336,12 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
         _, event = self._win()
         for values in ({'callback_enabled': False}, {'callback_enabled': True, 'active': False}):
             self.integration.write(values)
-            with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+            with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
                 self.Callback._cron_send_callbacks()
                 http.assert_not_called()
         self.assertEqual(event.attempts, 0)
         self.integration.active = True
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             self._session(http)
             self.Callback._cron_send_callbacks()
         self.assertEqual(event.state, 'sent')
@@ -353,7 +351,7 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
         second, _ = self._receive(id_external_lead='another-lead')
         second.write({'active': False})
         first.write({'next_attempt': fields.Datetime.now() + timedelta(hours=1)})
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             session = self._session(http)
             self.Callback._cron_send_callbacks()
             session.post.assert_called_once()
@@ -370,7 +368,7 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
         second, _ = other._receive_lead(self._payload())
         second.write({'active': False})
         first.write({'next_attempt': fields.Datetime.now() + timedelta(hours=1)})
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             session = self._session(http)
             self.Callback._cron_send_callbacks()
             self.assertEqual(session.post.call_args.args[0], other.callback_url)
@@ -387,7 +385,7 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
             leads |= lead
         leads.write({'stage_id': self.won_stage.id})
         events = self.Callback.search([('lead_id', 'in', leads.ids)])
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             session = self._session(http)
             self.Callback._cron_send_callbacks()
             self.assertEqual(session.post.call_count, 5)
@@ -400,7 +398,7 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
         _, event = self._win()
         self.assertFalse(event.request_date)
         with patch('odoo.addons.som_crm.models.crm_lead_callback.monotonic', side_effect=[10, 12.25]), patch(
-                'odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+                'odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             self._session(http, status=422, body=b'{"error": "Unknown deal"}')
             self.Callback._cron_send_callbacks()
         self.assertEqual(event.request_url, self.integration.callback_url)
@@ -417,7 +415,7 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
 
     def test_retry_keeps_last_call_until_replaced_by_next_attempt(self):
         _, event = self._win()
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             self._session(http, status=500, body=b'Previous failure')
             self.Callback._cron_send_callbacks()
         previous_url = event.request_url
@@ -427,7 +425,7 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
         self.assertEqual(event.last_error, 'http_error')
         self.assertEqual(event.response_body, 'Previous failure')
         self.integration.callback_url = 'https://new.example.com/result'
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             self._session(http, body=b'{"accepted": true}')
             self.Callback._cron_send_callbacks()
         self.assertNotEqual(event.request_url, previous_url)
@@ -438,13 +436,13 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
 
     def test_timeout_clears_previous_response_but_records_latest_request(self):
         _, event = self._win()
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             self._session(http, status=503, body=b'Previous response')
             self.Callback._cron_send_callbacks()
         self._due(event)
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             session = self._session(http)
-            session.post.side_effect = requests.Timeout('sensitive exception details')
+            session.post.side_effect = asyncio.TimeoutError('sensitive exception details')
             self.Callback._cron_send_callbacks()
         self.assertEqual(event.request_url, self.integration.callback_url)
         self.assertEqual(json.loads(event.request_payload), event._payload())
@@ -456,10 +454,10 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
 
     def test_response_body_read_failure_does_not_retry_acknowledged_delivery(self):
         _, event = self._win()
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             session = self._session(http)
-            response = session.post.return_value.__enter__.return_value
-            with patch.object(response, 'iter_content', side_effect=requests.ConnectionError('secret')):
+            response = session.post.return_value.__aenter__.return_value
+            with patch.object(response.content, 'iter_chunked', side_effect=aiohttp.ClientConnectionError('secret')):
                 self.Callback._cron_send_callbacks()
         self.assertEqual(event.state, 'sent')
         self.assertEqual(event.http_status, 200)
@@ -470,12 +468,12 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
     def test_response_is_bounded_and_truncation_is_visible(self):
         from ..models.crm_lead_callback import MAX_RESPONSE_BYTES
         _, event = self._win()
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             session = self._session(http, body=b'x' * (MAX_RESPONSE_BYTES * 2))
-            response = session.post.return_value.__enter__.return_value
-            with patch.object(response, 'iter_content', wraps=response.iter_content) as chunks:
+            response = session.post.return_value.__aenter__.return_value
+            with patch.object(response.content, 'iter_chunked', wraps=response.content.iter_chunked) as chunks:
                 self.Callback._cron_send_callbacks()
-            chunks.assert_called_once_with(chunk_size=4096)
+            chunks.assert_called_once_with(4096)
         self.assertEqual(len(event.response_body), MAX_RESPONSE_BYTES)
         self.assertTrue(event.response_truncated)
         self.assertEqual(event.state, 'sent')
@@ -489,7 +487,7 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
             'callback_url': 'https://example.com/result?token=%s' % quote(token, safe=''),
         })
         body = json.dumps({'echo': token}).encode() + b'\x00' + token.encode()
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             self._session(http, body=body)
             self.Callback._cron_send_callbacks()
         self.assertNotIn(token, event.response_body)
@@ -505,7 +503,7 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
         _, event = self._win()
         token = self.integration.callback_token
         prefix = b'x' * (MAX_RESPONSE_BYTES - 5)
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             self._session(http, body=prefix + token.encode())
             self.Callback._cron_send_callbacks()
         self.assertTrue(event.response_truncated)
@@ -514,14 +512,14 @@ class TestCollaboratorLeadCallback(CollaboratorIntakeFixture, TransactionCase):
     def test_response_encoding_and_empty_body_are_supported(self):
         _, event = self._win()
         text = 'Informació de depuració'
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             session = self._session(http, status=503, body=text.encode('latin-1'))
-            response = session.post.return_value.__enter__.return_value
-            response.encoding = 'iso-8859-1'
+            response = session.post.return_value.__aenter__.return_value
+            response.charset = 'iso-8859-1'
             self.Callback._cron_send_callbacks()
         self.assertEqual(event.response_body, text)
         self._due(event)
-        with patch('odoo.addons.som_crm.models.crm_lead_callback.requests.Session') as http:
+        with patch('odoo.addons.som_crm.models.crm_lead_callback.aiohttp.ClientSession') as http:
             self._session(http, status=204)
             self.Callback._cron_send_callbacks()
         self.assertFalse(event.response_body)

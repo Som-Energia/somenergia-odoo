@@ -13,7 +13,7 @@
     'author': "Pau Boix i Tura, Pere Montagud Ferragud ",
     'website': "https://github.com/Som-Energia/somenergia-odoo",
     'category': 'Uncategorized',
-    'version': '16.0.1.3.0',
+    'version': '16.0.1.3.1',
     'license': 'AGPL-3',
 
     # any module necessary for this one to work correctly
@@ -28,7 +28,7 @@
         'somenergia_custom',
         'som_google_sheets_integration',
     ],
-    "external_dependencies": {"python": ["erppeek", "pydantic", "requests"]},
+    "external_dependencies": {"python": ["erppeek", "pydantic", "aiohttp"]},
 
     'assets': {
         'web.assets_backend': [

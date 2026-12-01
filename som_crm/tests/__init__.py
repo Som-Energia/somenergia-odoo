@@ -12,3 +12,4 @@ from . import test_som_crm_mail_domain_blacklist
 from . import test_find_matching_partner
 from . import test_partner_lead_api
 from . import test_partner_lead_callback
+from . import test_partner_lead_callback_deadline

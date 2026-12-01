@@ -14,7 +14,7 @@ selecció ni segregació multiempresa pròpia d’aquest canal.
 ## Activació
 
 1. Actualitzar `som_crm` perquè es carreguin els camps, models, permisos i vistes
-   nous. La versió actual és `16.0.1.3.0`. El canvi és additiu: no cal
+   nous. La versió actual és `16.0.1.3.1`. El canvi és additiu: no cal
    transformar les oportunitats existents, que no tindran identitat externa.
 2. A **CRM → Configuració → Integracions de col·laboradors** (el nom es pot
    mostrar en anglès segons les traduccions), crear una integració amb nom,

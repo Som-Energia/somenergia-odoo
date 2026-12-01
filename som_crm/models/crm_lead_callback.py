@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
+import asyncio
 from datetime import timedelta
 import json
 from time import monotonic
 from urllib.parse import quote
 import uuid
 
-import requests
+import aiohttp
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
@@ -14,6 +15,7 @@ from odoo.exceptions import AccessError, ValidationError
 # A JSON/RPC-supplied context must not be able to suppress result notifications.
 _DEFER_CALLBACK = object()
 MAX_RESPONSE_BYTES = 64 * 1024
+CALLBACK_TIMEOUT = 10.0
 
 
 class CRMLeadCallback(models.Model):
@@ -103,21 +105,21 @@ class CRMLeadCallback(models.Model):
         # PostgreSQL text columns cannot contain NUL bytes.
         return text.replace('\x00', '\ufffd')
 
-    def _response_diagnostics(self, response, token):
+    async def _response_diagnostics(self, response, token):
         body = bytearray()
         read_error = False
         try:
-            for chunk in response.iter_content(chunk_size=4096):
+            async for chunk in response.content.iter_chunked(4096):
                 body.extend(chunk[:MAX_RESPONSE_BYTES + 1 - len(body)])
-                if len(body) > MAX_RESPONSE_BYTES:
-                    break
-        except requests.RequestException:
-            # Capturing a diagnostic body must not change an HTTP acknowledgement
-            # into a delivery failure, especially after an accepted 2xx response.
+                # Keep storage bounded, but receive the whole response within
+                # the same call timeout even after the capture limit is reached.
+        except asyncio.TimeoutError:
+            read_error = 'timeout'
+        except aiohttp.ClientError:
             read_error = 'incomplete_response'
         truncated = len(body) > MAX_RESPONSE_BYTES
         try:
-            text = bytes(body[:MAX_RESPONSE_BYTES]).decode(response.encoding or 'utf-8', errors='replace')
+            text = bytes(body[:MAX_RESPONSE_BYTES]).decode(response.charset or 'utf-8', errors='replace')
         except LookupError:
             text = bytes(body[:MAX_RESPONSE_BYTES]).decode('utf-8', errors='replace')
         return {
@@ -128,6 +130,22 @@ class CRMLeadCallback(models.Model):
             'response_truncated': truncated,
             'response_read_error': read_error,
         }
+
+    async def _post_callback(self, url, payload, token, values):
+        timeout = aiohttp.ClientTimeout(total=CALLBACK_TIMEOUT, ceil_threshold=float('inf'))
+        async with aiohttp.ClientSession(timeout=timeout, trust_env=False) as session:
+            async with session.post(
+                url, json=payload,
+                headers={
+                    'Authorization': 'Bearer %s' % token,
+                    'Idempotency-Key': self.event_key,
+                },
+                allow_redirects=False, ssl=True,
+            ) as response:
+                values['http_status'] = response.status
+                values.update(await self._response_diagnostics(response, token))
+                if values['response_read_error'] == 'timeout':
+                    raise asyncio.TimeoutError()
 
     def _deliver(self):
         self.ensure_one()
@@ -146,37 +164,26 @@ class CRMLeadCallback(models.Model):
             'response_body': False, 'response_content_type': False,
             'response_truncated': False, 'response_read_error': False,
         }
-        error, status = False, 0
+        error = False
         try:
             # Recheck at delivery time, including configuration edited since enqueueing.
             integration._check_callback_configuration()
-            with requests.Session() as session:
-                # Do not let .netrc replace Bearer auth or inherit environment proxies.
-                session.trust_env = False
-                with session.post(
-                    url,
-                    json=payload,
-                    headers={
-                        'Authorization': 'Bearer %s' % token,
-                        'Idempotency-Key': self.event_key,
-                    },
-                    timeout=(3.05, 10), allow_redirects=False, stream=True,
-                ) as response:
-                    status = response.status_code
-                    if not 200 <= status < 300:
-                        error = 'http_error'
-                    values.update(self._response_diagnostics(response, token))
+            asyncio.run(self._post_callback(url, payload, token, values))
+            if not 200 <= values['http_status'] < 300:
+                error = 'http_error'
         except ValidationError:
             error = 'configuration_error'
-        except requests.Timeout:
+        except asyncio.TimeoutError:
             error = 'timeout'
-        except requests.RequestException:
+            if values.get('http_status'):
+                values['response_read_error'] = 'timeout'
+        except aiohttp.ClientError:
             # Raw exception messages may contain credentials or personal data.
             error = 'request_error'
 
         attempts = self.attempts + 1
         values.update(
-            attempts=attempts, http_status=status, last_error=error,
+            attempts=attempts, http_status=values.get('http_status', 0), last_error=error,
             request_duration=monotonic() - started,
         )
         if not error:

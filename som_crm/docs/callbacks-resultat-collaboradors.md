@@ -6,7 +6,15 @@ i independent de l'API d'[entrada de leads](api-leads-collaboradors.md).
 
 ## Activació
 
-1. Actualitzar `som_crm` a `16.0.1.3.0`.
+Instal·lar les dependències de `som_crm` a l'entorn Python d'Odoo:
+
+```bash
+python -m pip install -r som_crm/requirements.txt
+```
+
+El client HTTP de sortida utilitza `aiohttp` per aplicar el timeout total.
+
+1. Actualitzar `som_crm` a `16.0.1.3.1`.
 2. Com a administrador, obrir **CRM → Configuració → Collaborator integrations**.
 3. A **Result callback**, informar una URL HTTPS de confiança, el mètode `POST`
    i el **Bearer token** que proporciona el col·laborador.
@@ -56,10 +64,12 @@ canvis entre dues etapes guanyades no dupliquen notificacions.
 
 ## Errors, ordre i reintents
 
-Només els HTTP `2xx` confirmen la recepció. No se segueixen redireccions.
+Només els HTTP `2xx` dins del termini confirmen la recepció. No se segueixen redireccions.
 Els errors HTTP, de configuració i de xarxa es reintenten fins a cinc intents,
-amb esperes d'1, 5, 15 i 60 minuts. Els timeouts de connexió i lectura són
-3,05 i 10 segons, respectivament.
+amb esperes d'1, 5, 15 i 60 minuts. Hi ha un únic timeout de **10 segons totals
+per crida**, incloent-hi connexió, enviament, capçaleres i recepció del cos complet.
+Si s'esgota, es registra `timeout` i es continua amb la cua; s'apliquen els
+reintents habituals amb la mateixa `Idempotency-Key`.
 
 Les notificacions s'envien en ordre per integració i ID extern. Una notificació
 pendent o fallida bloqueja les posteriors del mateix lead, però no les d'altres
@@ -103,14 +113,20 @@ sense resposta, s'esborra la resposta anterior i el codi HTTP queda a zero.
 Els callbacks que encara no s'han intentat no tenen dades de petició desades.
 
 Es conserven els primers 64 KiB del cos rebut, amb un indicador si se supera
-el límit. El token de sortida conegut s'oculta si apareix a les dades de
+el límit. Aquest límit afecta el que es desa, no el termini: la resposta
+completa s'ha de rebre dins dels mateixos 10 segons, també si arriba lentament
+o supera els 64 KiB. No hi ha cap timeout separat per als diagnòstics.
+
+El token de sortida conegut s'oculta si apareix a les dades de
 diagnòstic, també en les representacions JSON i URL escapades habituals.
 El cos es mostra com a text, sense interpretar HTML. Pot contenir dades
 personals o altra informació sensible retornada pel col·laborador.
 
 La captura del cos és diagnòstica: un HTTP `2xx` continua confirmant la recepció
-encara que després falli la lectura del cos. Això evita reintentar una operació
-ja acceptada només perquè la informació de depuració sigui incompleta.
+si es produeix un error de lectura que no sigui de timeout.
+En canvi, si s'esgota el termini total, la crida queda pendent de reintent,
+encara que ja s'haguessin rebut capçaleres `2xx`. La clau d'idempotència permet
+al col·laborador evitar duplicar una operació que ja hagués acceptat.
 
 Per reproduir la petició manualment, copiar el JSON a `payload.json` i fer servir
 la URL desada, el token de la integració i la mateixa clau de l'esdeveniment:
@@ -136,10 +152,13 @@ El token de sortida és independent de la clau d'entrada i s'ha de conservar
 recuperable per autenticar les peticions: el camp emmascarat **no implica
 xifratge a la base de dades**. Cal protegir la base de dades i les còpies.
 No es desen còpies del token de sortida ni excepcions HTTP completes a les
-dades de diagnòstic. Requests no hereta autenticació `.netrc`, proxies ni
-configuració TLS de les variables d'entorn; valida els certificats TLS.
+dades de diagnòstic. El client no hereta autenticació `.netrc` ni proxies de les
+variables d'entorn (`trust_env=False`) i valida els certificats TLS.
 
 Els tests amb el tag `som_crm_partner_callback` cobreixen models, permisos,
-payloads, transicions, rollback, errors, reintents i ordre amb transport HTTP
-simulat. Abans d'activar-ho en producció, cal verificar la recepció i la
+payloads, transicions, rollback, errors, reintents i ordre. Les proves de
+timeout (`som_crm_partner_callback_deadline`) utilitzen un servidor HTTP local
+amb capçaleres o cossos lents, fragments incomplets i respostes grans;
+la resta simula el transport.
+Abans d'activar-ho en producció, cal verificar la recepció i la
 deduplicació amb l'endpoint de proves del col·laborador.
