@@ -4,6 +4,7 @@ import hmac
 import json
 import re
 import secrets
+from urllib.parse import urlsplit
 
 from markupsafe import Markup, escape
 from psycopg2 import errors
@@ -51,6 +52,40 @@ class CRMLeadIntegration(models.Model):
     api_key_digest = fields.Char(
         copy=False, groups='base.group_system', readonly=True,
     )
+    callback_enabled = fields.Boolean(
+        string='Enable result callbacks', default=False, copy=False,
+        groups='base.group_system',
+    )
+    callback_url = fields.Char(string='Callback URL', copy=False, groups='base.group_system')
+    callback_method = fields.Selection(
+        [('POST', 'POST')], default='POST', required=True, groups='base.group_system',
+    )
+    callback_token = fields.Char(
+        string='Callback Bearer token', copy=False, groups='base.group_system',
+    )
+
+    @api.constrains('callback_enabled', 'callback_url', 'callback_method', 'callback_token')
+    def _check_callback_configuration(self):
+        for integration in self:
+            if not integration.callback_enabled:
+                continue
+            try:
+                url = urlsplit(integration.callback_url or '')
+                valid_url = (
+                    url.scheme == 'https' and url.hostname and url.port != 0
+                    and not url.username and not url.password and not url.fragment
+                    and not any(char.isspace() for char in integration.callback_url)
+                )
+            except ValueError:
+                valid_url = False
+            if not valid_url:
+                raise ValidationError(_('Provide an HTTPS callback URL without credentials or fragments.'))
+            token = integration.callback_token or ''
+            if (not token or not token.isascii() or not token.isprintable()
+                    or any(char.isspace() for char in token)):
+                raise ValidationError(_('Provide a non-empty ASCII Bearer token without whitespace.'))
+            if integration.callback_method != 'POST':
+                raise ValidationError(_('Result callbacks only support POST.'))
 
     _sql_constraints = [
         ('code_unique', 'unique(code)', 'The integration code must be unique.'),

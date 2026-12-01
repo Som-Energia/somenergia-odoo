@@ -4,6 +4,8 @@ Implementació local de la proposta de la [issue #126](https://github.com/Som-En
 per a Odoo 16 Community. Complementa l’[estudi del canal web](analisi-api-entrada-leads.md).
 El contracte per compartir i importar a Swagger/Insomnia és
 [`crm_partner_lead_api.json`](crm_partner_lead_api.json).
+El [retorn de resultats al col·laborador](callbacks-resultat-collaboradors.md)
+es configura independentment i notifica oportunitats guanyades o perdudes.
 
 L’abast actual és una única empresa d’Odoo amb diversos col·laboradors externs.
 Cada col·laborador té la seva integració, clau i regles d’assignació; no hi ha
@@ -12,7 +14,7 @@ selecció ni segregació multiempresa pròpia d’aquest canal.
 ## Activació
 
 1. Actualitzar `som_crm` perquè es carreguin els camps, models, permisos i vistes
-   nous. La versió passa de `0.1` a `16.0.1.0.0`. El canvi és additiu: no cal
+   nous. La versió actual és `16.0.1.3.0`. El canvi és additiu: no cal
    transformar les oportunitats existents, que no tindran identitat externa.
 2. A **CRM → Configuració → Integracions de col·laboradors** (el nom es pot
    mostrar en anglès segons les traduccions), crear una integració amb nom,
@@ -224,7 +226,7 @@ Els tests nous tenen els tags `som_crm_partner_intake` (models) i
 equips i benvinguda:
 
 ```text
---test-tags "som_crm_partner_intake,som_crm_partner_api,som_test_crm_lead_api_http,som_crm_team,som_welcome_email"
+--test-tags "som_crm_partner_intake,som_crm_partner_api,som_crm_partner_callback,som_test_crm_lead_api_http,som_crm_team,som_welcome_email"
 ```
 
 La comanda completa d’Odoo i la configuració de l’entorn es documenten a
@@ -233,5 +235,5 @@ la [skill de tests del repositori](../../.agents/skills/odoo-test/SKILL.md).
 Els tests HTTP comproven els reintents seqüencials i els conflictes d’ID, però
 no envien peticions simultànies; per tant, no són una prova de concurrència real.
 
-La implementació es lliura sense executar els tests ni actualitzar cap base
-de dades; aquestes comprovacions les farà l’usuari.
+Abans del desplegament cal executar aquestes comprovacions sobre la base de
+dades de proves i actualitzar el mòdul a la base de dades de destí.

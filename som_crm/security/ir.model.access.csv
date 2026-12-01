@@ -12,3 +12,5 @@ access_som_crm_mail_domain_blacklist,som.crm.mail.domain.blacklist,model_som_crm
 access_lead_integration_salesperson,Collaborator integration read,model_som_crm_lead_integration,sales_team.group_sale_salesman,1,0,0,0
 access_lead_integration_manager,Collaborator integration management,model_som_crm_lead_integration,sales_team.group_sale_manager,1,1,1,1
 access_lead_integration_system,Collaborator integration administration,model_som_crm_lead_integration,base.group_system,1,1,1,1
+access_lead_callback_manager,Collaborator result callback read,model_som_crm_lead_callback,sales_team.group_sale_manager,1,0,0,1
+access_lead_callback_system,Collaborator result callback administration read,model_som_crm_lead_callback,base.group_system,1,0,0,0

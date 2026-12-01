@@ -41,6 +41,21 @@
                             <field name="create_initial_activity"/>
                         </group>
                     </group>
+                    <group string="Result callback" groups="base.group_system">
+                        <field name="callback_enabled"/>
+                        <field name="callback_url" widget="url"
+                               attrs="{'required': [('callback_enabled', '=', True)]}"/>
+                        <field name="callback_method"/>
+                        <label for="callback_token" string="Bearer token"/>
+                        <div>
+                            <field name="callback_token" password="True"
+                                   attrs="{'required': [('callback_enabled', '=', True)]}"/>
+                            <p class="text-muted">
+                                Sent as Authorization: Bearer. This outbound token is independent
+                                of the incoming API key. Only trusted HTTPS endpoints are allowed.
+                            </p>
+                        </div>
+                    </group>
                     <div class="text-muted">
                         Endpoint: POST /api/crm/partner/lead. Send the dedicated key in X-API-Key.
                         The generated key is displayed only once; rotating it invalidates the previous key.
