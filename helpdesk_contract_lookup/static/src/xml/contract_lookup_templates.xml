@@ -70,7 +70,7 @@
                                             </a>
                                             <button
                                                 class="btn btn-sm btn-outline-primary py-0"
-                                                t-on-click="() => this.openPartnerInOdoo(partner.id, partner.name, partner.vat)">
+                                                t-on-click="() => this.openPartnerInOdoo(partner.id, partner.name, partner.vat, partner.email, partner.primary_phone)">
                                                 <i class="fa fa-user me-1"/>Open in Odoo
                                             </button>
                                         </div>
@@ -102,20 +102,20 @@
                                                             <button
                                                                 class="btn btn-sm btn-outline-success"
                                                                 title="Linkar trucada"
-                                                                t-on-click="() => this.linkPartnerToCall(partner.id, partner.name, partner.vat)">
+                                                                t-on-click="() => this.linkPartnerToCall(partner.id, partner.name, partner.vat, null, partner.email, partner.primary_phone)">
                                                                 <i class="fa fa-link"/> <i class="fa fa-phone"/>
                                                             </button>
                                                             <button
                                                                 class="btn btn-sm btn-success"
                                                                 title="Linkar trucada i obrir"
-                                                                t-on-click="() => this.linkPartnerToCallAndOpen(partner.id, partner.name, partner.vat)">
+                                                                t-on-click="() => this.linkPartnerToCallAndOpen(partner.id, partner.name, partner.vat, null, partner.email, partner.primary_phone)">
                                                                 <i class="fa fa-link"/> <i class="fa fa-phone"/> <i class="fa fa-external-link"/>
                                                             </button>
                                                         </div>
                                         <div t-else="" class="d-flex gap-2">
                                             <button
                                                 class="btn btn-sm btn-success"
-                                                t-on-click="() => this.registerIncomingCall(partner.id, partner.name, partner.vat, partner.primary_phone)">
+                                                t-on-click="() => this.registerIncomingCall(partner.id, partner.name, partner.vat, partner.primary_phone, partner.email)">
                                                 <i class="fa fa-phone me-1"/> Register Incoming Call
                                             </button>
                                         </div>
@@ -168,13 +168,13 @@
                                                                     <button
                                                                         class="btn btn-sm btn-outline-success"
                                                                         title="Linkar trucada"
-                                                                        t-on-click="() => this.linkPartnerToCall(partner.id, partner.name, partner.vat, contract.number)">
+                                                                        t-on-click="() => this.linkPartnerToCall(partner.id, partner.name, partner.vat, contract.number, partner.email, partner.primary_phone)">
                                                                         <i class="fa fa-link"/> <i class="fa fa-phone"/>
                                                                     </button>
                                                                     <button
                                                                         class="btn btn-sm btn-success"
                                                                         title="Linkar trucada i obrir"
-                                                                        t-on-click="() => this.linkPartnerToCallAndOpen(partner.id, partner.name, partner.vat, contract.number)">
+                                                                        t-on-click="() => this.linkPartnerToCallAndOpen(partner.id, partner.name, partner.vat, contract.number, partner.email, partner.primary_phone)">
                                                                         <i class="fa fa-link"/> <i class="fa fa-phone"/> <i class="fa fa-external-link"/>
                                                                     </button>
                                                                 </t>
