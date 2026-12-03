@@ -37,6 +37,29 @@ class TestLookupService(TransactionCase):
         self.models[name] = model
         return model
 
+    def test_contacte_360_app_menu_opens_lookup_with_local_icon(self):
+        menu = self.env.ref("helpdesk_contract_lookup.menu_contacte_360_app")
+        action = self.env.ref("helpdesk_contract_lookup.action_helpdesk_contract_lookup")
+        self.assertFalse(menu.parent_id)
+        self.assertEqual(menu.action, action)
+        self.assertEqual(action.tag, "helpdesk_contract_lookup.main")
+        self.assertEqual(menu.web_icon, "helpdesk_contract_lookup,static/description/icon.png")
+        self.assertTrue(menu.web_icon_data)
+        self.assertEqual(menu.groups_id, self.env.ref("helpdesk_mgmt.group_helpdesk_user"))
+        menus = self.env["ir.ui.menu"]
+        self.assertIn(menu.id, menus.with_user(self.agent)._visible_menu_ids())
+        self.assertNotIn(menu.id, menus.with_user(self.other)._visible_menu_ids())
+        with self.assertRaises(AccessError):
+            menus.with_user(self.portal)._visible_menu_ids()
+        for xml_id, parent_xml_id in (
+            ("menu_helpdesk_contract_lookup_root", "helpdesk_mgmt.helpdesk_ticket_main_menu"),
+            ("menu_contacts_contacte_360", "contacts.menu_contacts"),
+        ):
+            with self.subTest(xml_id=xml_id):
+                existing = self.env.ref("helpdesk_contract_lookup." + xml_id)
+                self.assertEqual(existing.parent_id, self.env.ref(parent_xml_id))
+                self.assertEqual(existing.action, action)
+
     def test_public_methods_reject_non_helpdesk_users(self):
         for model in ("res.partner", "giscedata.polissa"):
             self.erp_model(model)
@@ -186,6 +209,22 @@ class TestLookupService(TransactionCase):
         self.assertEqual([contract["contract_id"] for contract in partners[42]["contracts"]], [5, 6])
         self.assertEqual([contract["contract_id"] for contract in partners[43]["contracts"]], [5])
         self.assertIn("administradora", contracts.read.call_args.kwargs["fields"])
+
+    def test_partner_summary_exposes_email_and_prefers_phone_over_mobile(self):
+        for phone, mobile, expected in (
+            ("900000001", "600000001", "900000001"),
+            (False, "600000001", "600000001"),
+            (False, False, ""),
+        ):
+            with self.subTest(phone=phone, mobile=mobile):
+                self.erp_model("res.partner", records=[{
+                    "id": 42, "name": "Example", "www_email": "lookup@example.com",
+                    "www_phone": phone, "www_mobile": mobile,
+                }])
+                self.erp_model("giscedata.polissa")
+                partner = self.service._build_partner_summary(self.client, [42], 20)[0]
+                self.assertEqual(partner["email"], "lookup@example.com")
+                self.assertEqual(partner["primary_phone"], expected)
 
     def test_contract_details_validate_input_and_handle_missing_contracts(self):
         self.assertEqual(self.service.contract_details(), {"status": "ok", "contracts": {}})

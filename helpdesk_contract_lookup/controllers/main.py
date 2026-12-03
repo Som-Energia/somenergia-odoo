@@ -1,7 +1,7 @@
 import logging
 import pytz
 
-from odoo import _, http
+from odoo import http
 from odoo.http import request
 from odoo.exceptions import AccessError, UserError, ValidationError
 
@@ -16,32 +16,12 @@ class HelpdeskContractLookupController(http.Controller):
         if not user.has_group(_HELPDESK_GROUP):
             raise AccessError("You do not have access to Contract Lookup.")
 
-    def _get_or_create_odoo_partner(self, partner_id, partner_name, partner_vat):
-        partner_model = request.env["res.partner"]
-
-        odoo_partner = partner_model.sudo().search(
-            [("som_erp_id", "=", partner_id)], limit=1
+    def _get_or_create_odoo_partner(
+        self, partner_id, partner_name, partner_vat, partner_email=None, partner_phone=None
+    ):
+        return request.env["helpdesk.contract.lookup.service"]._get_or_create_odoo_partner(
+            partner_id, partner_name, partner_vat, partner_email, partner_phone
         )
-        if not odoo_partner:
-            if not isinstance(partner_name, str) or not partner_name.strip():
-                raise ValidationError(_("A partner name is required to create a new contact."))
-            odoo_partner = partner_model.sudo().create({
-                "name": partner_name.strip(),
-                "vat": partner_vat,
-                "som_erp_id": partner_id,
-                "type": "contact",
-            })
-            _logger.info(
-                "Created new Odoo partner %s from ERP id %s",
-                odoo_partner.id, partner_id,
-            )
-        else:
-            _logger.info(
-                "Found existing Odoo partner %s for ERP id %s",
-                odoo_partner.id, partner_id,
-            )
-
-        return odoo_partner
 
     @http.route(
         "/helpdesk_contract_lookup/search",
@@ -107,7 +87,8 @@ class HelpdeskContractLookupController(http.Controller):
         csrf=False,
     )
     def link_partner_to_call(
-            self, phonecall_id=None, partner_id=None, partner_name=None, partner_vat=None, contract_name=None):
+            self, phonecall_id=None, partner_id=None, partner_name=None, partner_vat=None,
+            contract_name=None, partner_email=None, partner_phone=None):
         self._check_access()
         if not phonecall_id or not partner_id:
             raise ValidationError("phonecall_id and partner_id are required.")
@@ -115,7 +96,9 @@ class HelpdeskContractLookupController(http.Controller):
         if not phonecall.exists():
             raise ValidationError("Phone call record not found.")
 
-        odoo_partner = self._get_or_create_odoo_partner(partner_id, partner_name, partner_vat)
+        odoo_partner = self._get_or_create_odoo_partner(
+            partner_id, partner_name, partner_vat, partner_email, partner_phone
+        )
 
         phonecall.write({
             "som_caller_erp_id": partner_id,
@@ -133,12 +116,16 @@ class HelpdeskContractLookupController(http.Controller):
         methods=["POST"],
         csrf=False,
     )
-    def open_partner_in_odoo(self, partner_id=None, partner_name=None, partner_vat=None):
+    def open_partner_in_odoo(
+        self, partner_id=None, partner_name=None, partner_vat=None, partner_email=None, partner_phone=None
+    ):
         self._check_access()
         if not partner_id:
             raise ValidationError("partner_id is required.")
 
-        odoo_partner = self._get_or_create_odoo_partner(partner_id, partner_name, partner_vat)
+        odoo_partner = self._get_or_create_odoo_partner(
+            partner_id, partner_name, partner_vat, partner_email, partner_phone
+        )
         if not odoo_partner:
             raise UserError("Could not resolve Odoo partner.")
 
@@ -152,13 +139,15 @@ class HelpdeskContractLookupController(http.Controller):
         csrf=False,
     )
     def register_incoming_call(
-        self, partner_id=None, partner_name=None, partner_vat=None, partner_phone=None
+        self, partner_id=None, partner_name=None, partner_vat=None, partner_phone=None, partner_email=None
     ):
         self._check_access()
         if not partner_id:
             raise ValidationError("partner_id is required.")
 
-        odoo_partner = self._get_or_create_odoo_partner(partner_id, partner_name, partner_vat)
+        odoo_partner = self._get_or_create_odoo_partner(
+            partner_id, partner_name, partner_vat, partner_email, partner_phone
+        )
         if not odoo_partner:
             raise UserError("Could not resolve Odoo partner.")
 
@@ -192,7 +181,7 @@ class HelpdeskContractLookupController(http.Controller):
 
         partner_model = request.env["res.partner"]
 
-        odoo_partner = partner_model.sudo().search(
+        odoo_partner = partner_model.sudo().with_context(active_test=False).search(
             [("som_erp_id", "=", partner_id)], limit=1
         )
         if not odoo_partner:

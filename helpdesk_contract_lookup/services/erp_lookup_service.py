@@ -1,7 +1,7 @@
 import logging
 from erppeek import Client
 
-from odoo import _, models
+from odoo import _, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import config
 
@@ -28,6 +28,69 @@ class HelpdeskContractLookupService(models.AbstractModel):
     def _check_helpdesk_access(self):
         if not self.env.user.has_group("helpdesk_mgmt.group_helpdesk_user"):
             raise AccessError(_("You do not have access to Contract Lookup."))
+
+    def _get_or_create_odoo_partner(
+        self, partner_id, partner_name, partner_vat, partner_email=None, partner_phone=None
+    ):
+        # Private entry point shared by authorized HTTP routes and the mail gateway.
+        partners = self.env["res.partner"].sudo().with_context(active_test=False)
+        partner = partners.search([("som_erp_id", "=", partner_id)], limit=1)
+        if not partner:
+            if not isinstance(partner_name, str) or not partner_name.strip():
+                raise ValidationError(_("A partner name is required to create a new contact."))
+            partner = partners.create({
+                "name": partner_name.strip(),
+                "vat": partner_vat,
+                "email": partner_email or False,
+                "phone": partner_phone or False,
+                "som_erp_id": partner_id,
+                "type": "contact",
+            })
+        return partner
+
+    def _partner_from_sender_email(self, email):
+        """Find address candidates, then require one matching computed www_email."""
+        normalized = tools.email_normalize(email or "")
+        if not normalized:
+            return self.env["res.partner"]
+        client = self._get_erp_client()
+        # Escape LIKE metacharacters, which are valid characters in email addresses.
+        pattern = normalized.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        context = {"active_test": False}
+        # www_email is non-stored and has no search function in the ERP.
+        address_ids = self._execute_kw(
+            client, "res.partner.address", "search", [[("email", "=ilike", pattern)]],
+            {"context": context},
+        )
+        if not address_ids:
+            return self.env["res.partner"]
+        addresses = self._execute_kw(
+            client, "res.partner.address", "read", [address_ids],
+            {"fields": ["email", "partner_id"], "context": context},
+        )
+        partner_ids = {
+            address["partner_id"][0]
+            for address in addresses
+            if address.get("partner_id")
+            and tools.email_normalize(address.get("email") or "") == normalized
+        }
+        if not partner_ids:
+            return self.env["res.partner"]
+        records = self._execute_kw(
+            client, "res.partner", "read", [sorted(partner_ids)],
+            {"fields": ["name", "vat", "www_email", "www_phone", "www_mobile"], "context": context},
+        )
+        matches = [
+            partner for partner in records
+            if tools.email_normalize(partner.get("www_email") or "") == normalized
+        ]
+        if len(matches) != 1:
+            return self.env["res.partner"]
+        partner = matches[0]
+        return self._get_or_create_odoo_partner(
+            partner["id"], partner.get("name"), partner.get("vat"),
+            partner.get("www_email"), partner.get("www_phone") or partner.get("www_mobile"),
+        )
 
     def _get_param(self, key, default=False):
         return self.env["ir.config_parameter"].sudo().get_param(key, default)
