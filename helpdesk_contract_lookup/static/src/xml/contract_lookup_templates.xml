@@ -328,8 +328,29 @@
                                     </t>
                                 </div>
 
-                                <!-- Right column: phone calls (30%) -->
+                                <!-- Right column: partner history -->
                                 <div class="col-12 col-xl-4 border-xl-start ps-xl-3 mt-3 mt-xl-0">
+                                    <div class="nav nav-tabs mb-2" role="tablist" aria-label="Partner history">
+                                        <button type="button" role="tab"
+                                            t-att-class="'nav-link ' + ((state.historyTabByPartner[partner.id] || 'calls') === 'calls' ? 'active' : '')"
+                                            t-att-aria-selected="(state.historyTabByPartner[partner.id] || 'calls') === 'calls' ? 'true' : 'false'"
+                                            t-on-click="() => this.setHistoryTab(partner.id, 'calls')">
+                                            Phone calls
+                                            <span t-if="state.phonecallsByPartner[partner.id]" class="badge bg-secondary ms-1">
+                                                <t t-esc="state.phonecallsByPartner[partner.id].phonecalls.length"/>
+                                            </span>
+                                        </button>
+                                        <button type="button" role="tab"
+                                            t-att-class="'nav-link ' + (state.historyTabByPartner[partner.id] === 'tickets' ? 'active' : '')"
+                                            t-att-aria-selected="state.historyTabByPartner[partner.id] === 'tickets' ? 'true' : 'false'"
+                                            t-on-click="() => this.setHistoryTab(partner.id, 'tickets')">
+                                            Tickets
+                                            <span t-if="state.ticketsByPartner[partner.id]" class="badge bg-secondary ms-1">
+                                                <t t-esc="state.ticketsByPartner[partner.id].total"/>
+                                            </span>
+                                        </button>
+                                    </div>
+                                    <t t-if="state.historyTabByPartner[partner.id] !== 'tickets'">
                                     <div class="d-flex align-items-center gap-2 mb-2">
                                         <i class="fa fa-phone text-muted"/>
                                         <span class="fw-semibold small">Phone calls</span>
@@ -399,6 +420,52 @@
                                             </t>
                                         </div>
                                     </t>
+                                    </t>
+                                    <div t-else="" role="tabpanel" class="o_lookup_tickets">
+                                        <div t-if="state.loadingTicketsByPartner[partner.id]" class="text-muted small" role="status">
+                                            <i class="fa fa-spinner fa-spin me-1"/>Loading tickets…
+                                        </div>
+                                        <div t-elif="state.ticketErrorsByPartner[partner.id]" class="text-danger small" role="alert">
+                                            <t t-esc="state.ticketErrorsByPartner[partner.id]"/>
+                                            <button type="button" class="btn btn-link btn-sm"
+                                                t-on-click="() => this.loadPartnerTickets(partner.id)">Retry</button>
+                                        </div>
+                                        <t t-elif="state.ticketsByPartner[partner.id]">
+                                            <t t-set="history" t-value="state.ticketsByPartner[partner.id]"/>
+                                            <div t-if="!history.odoo_partner_found" class="text-muted small fst-italic">
+                                                No Odoo partner found.
+                                            </div>
+                                            <t t-else="">
+                                                <button type="button" class="btn btn-sm btn-outline-primary mb-2"
+                                                    t-on-click="() => this.openPartnerTickets(partner.id)">
+                                                    <i class="fa fa-list me-1"/>View all tickets
+                                                </button>
+                                                <div t-if="!history.total" class="text-muted small fst-italic">No tickets found.</div>
+                                                <div t-else="" style="max-height: 320px; overflow-y: auto;">
+                                                    <div t-if="history.total > history.tickets.length" class="text-muted small mb-2">
+                                                        Showing <t t-esc="history.tickets.length"/> of <t t-esc="history.total"/> tickets.
+                                                    </div>
+                                                    <div t-foreach="history.tickets" t-as="ticket" t-key="ticket.id" class="border-bottom pb-2 mb-2">
+                                                        <div class="d-flex align-items-center justify-content-between gap-1">
+                                                            <span class="badge bg-secondary"><t t-esc="ticket.stage"/></span>
+                                                            <button type="button" class="btn btn-sm btn-outline-primary"
+                                                                t-on-click="() => this.openTicket(ticket.id, partner.id)">
+                                                                <i class="fa fa-external-link me-1"/>Open
+                                                            </button>
+                                                        </div>
+                                                        <div class="small mt-1">
+                                                            <strong t-esc="ticket.number"/> — <t t-esc="ticket.name"/>
+                                                        </div>
+                                                        <div class="small text-muted">
+                                                            <span t-if="ticket.team" class="me-2"><i class="fa fa-users me-1"/><t t-esc="ticket.team"/></span>
+                                                            <span t-if="ticket.assigned_user"><i class="fa fa-user me-1"/><t t-esc="ticket.assigned_user"/></span>
+                                                        </div>
+                                                        <div class="small text-muted"><t t-esc="formatTicketDate(ticket.write_date)"/></div>
+                                                    </div>
+                                                </div>
+                                            </t>
+                                        </t>
+                                    </div>
                                 </div>
                             </div>
                         </div>

@@ -3,6 +3,7 @@
 import { registry } from "@web/core/registry";
 import { Component, onWillStart, useState } from "@odoo/owl";
 import { useService } from "@web/core/utils/hooks";
+import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates";
 
 class ContractLookupAction extends Component {
     setup() {
@@ -29,6 +30,10 @@ class ContractLookupAction extends Component {
             linkedContractNumber: null,
             phonecallsByPartner: {},
             loadingPhonecallsByPartner: {},
+            historyTabByPartner: {},
+            ticketsByPartner: {},
+            loadingTicketsByPartner: {},
+            ticketErrorsByPartner: {},
         });
         onWillStart(async () => {
             const viewRes = await this.rpc("/helpdesk_contract_lookup/phonecall_form_view_id", {});
@@ -66,6 +71,10 @@ class ContractLookupAction extends Component {
         this.state.activeTabByContract = {};
         this.state.phonecallsByPartner = {};
         this.state.loadingPhonecallsByPartner = {};
+        this.state.historyTabByPartner = {};
+        this.state.ticketsByPartner = {};
+        this.state.loadingTicketsByPartner = {};
+        this.state.ticketErrorsByPartner = {};
         try {
             const result = await this._rpcSearch();
             this.state.result = result;
@@ -164,6 +173,7 @@ class ContractLookupAction extends Component {
                     onClose: () => {
                         delete this.state.phonecallsByPartner[partnerId];
                         this.loadPartnerPhonecalls(partnerId);
+                        this.reloadPartnerTickets(partnerId);
                     },
                 }
             );
@@ -255,6 +265,60 @@ class ContractLookupAction extends Component {
         if (state === 'paid') return 'Paid';
         if (state === 'cancel') return 'Cancelled';
         return state || '—';
+    }
+
+    async setHistoryTab(partnerId, tab) {
+        this.state.historyTabByPartner[partnerId] = tab;
+        if (tab === "tickets") {
+            await this.loadPartnerTickets(partnerId);
+        }
+    }
+
+    async loadPartnerTickets(partnerId) {
+        const results = this.state.ticketsByPartner;
+        const loading = this.state.loadingTicketsByPartner;
+        const errors = this.state.ticketErrorsByPartner;
+        if (results[partnerId] !== undefined || loading[partnerId]) return;
+        loading[partnerId] = true;
+        delete errors[partnerId];
+        try {
+            const response = await this.rpc("/helpdesk_contract_lookup/partner_tickets", {
+                partner_id: partnerId,
+            });
+            results[partnerId] = response;
+        } catch (error) {
+            errors[partnerId] = error.message || "Unexpected error loading tickets.";
+        } finally {
+            loading[partnerId] = false;
+        }
+    }
+
+    reloadPartnerTickets(partnerId) {
+        delete this.state.ticketsByPartner[partnerId];
+        if (this.state.historyTabByPartner[partnerId] === "tickets") {
+            return this.loadPartnerTickets(partnerId);
+        }
+    }
+
+    formatTicketDate(value) {
+        return value ? formatDateTime(deserializeDateTime(value)) : "";
+    }
+
+    openTicket(ticketId, partnerId) {
+        return this.action.doAction({
+            type: "ir.actions.act_window",
+            res_model: "helpdesk.ticket",
+            res_id: ticketId,
+            views: [[false, "form"]],
+            target: "new",
+        }, { onClose: () => this.reloadPartnerTickets(partnerId) });
+    }
+
+    openPartnerTickets(partnerId) {
+        const result = this.state.ticketsByPartner[partnerId];
+        if (result && result.action) {
+            return this.action.doAction(result.action);
+        }
     }
 
     async loadPartnerPhonecalls(partnerId) {

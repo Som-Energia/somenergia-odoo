@@ -32,6 +32,21 @@ This behavior uses the existing ERP connection settings and applies only during
 the ERP or change the ticket contact, including tickets initially left unlinked.
 Standard Odoo routing through `References` and `In-Reply-To` is unchanged.
 
+## Partner tickets
+
+The right-hand history panel has **Phone calls** and **Tickets** tabs.
+Tickets load when selected and show the 20 most recently updated records,
+with their number, title, stage, team, assignee and update time.
+Open a ticket in a dialog or use **View all tickets** for the full native list.
+Closing a ticket dialog refreshes its preview.
+
+Ticket scope comes from the native contact's Helpdesk button (`partner_id child_of`
+the Odoo contact), including child contacts. Both the preview and its count respect
+the current user's access rights and record rules. Native active-record filtering
+is preserved; closed stages are not excluded.
+Resolving an ERP contact includes archived Odoo contacts but never creates,
+updates or reactivates a contact.
+
 ## Verification
 
 Run the module tests using `--test-tags=/helpdesk_contract_lookup`. The

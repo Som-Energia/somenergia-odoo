@@ -168,6 +168,46 @@ class HelpdeskContractLookupController(http.Controller):
         return {"status": "ok", "phonecall_id": phonecall.id}
 
     @http.route(
+        "/helpdesk_contract_lookup/partner_tickets",
+        type="json",
+        auth="user",
+        methods=["POST"],
+        csrf=False,
+    )
+    def partner_tickets(self, partner_id=None):
+        self._check_access()
+        if type(partner_id) is not int or partner_id <= 0:
+            raise ValidationError("A positive integer partner_id is required.")
+
+        partner = request.env["res.partner"].with_context(active_test=False).search(
+            [("som_erp_id", "=", partner_id)], limit=1
+        )
+        if not partner:
+            return {"tickets": [], "total": 0, "odoo_partner_found": False, "action": False}
+
+        # Restore the normal context so archived contacts do not include archived tickets.
+        action = partner.with_context(request.env.context).action_view_helpdesk_tickets()
+        # JSON routes bypass call_button's action cleaning; the web client needs views.
+        action.setdefault("views", [(False, mode) for mode in action["view_mode"].split(",")])
+        tickets_model = request.env["helpdesk.ticket"]
+        domain = action["domain"]
+        tickets = tickets_model.search(domain, order="write_date desc, id desc", limit=20)
+        return {
+            "odoo_partner_found": True,
+            "total": tickets_model.search_count(domain),
+            "action": action,
+            "tickets": [{
+                "id": ticket.id,
+                "number": ticket.number,
+                "name": ticket.name,
+                "stage": ticket.stage_id.name or "",
+                "team": ticket.team_id.name or "",
+                "assigned_user": ticket.user_id.name or "",
+                "write_date": ticket.write_date,
+            } for ticket in tickets],
+        }
+
+    @http.route(
         "/helpdesk_contract_lookup/partner_phonecalls",
         type="json",
         auth="user",
