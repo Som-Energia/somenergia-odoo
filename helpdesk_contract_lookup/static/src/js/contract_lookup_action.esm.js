@@ -98,13 +98,15 @@ class ContractLookupAction extends Component {
         });
     }
 
-    async linkPartnerToCall(partnerId, partnerName, partnerVat, contractName) {
+    async linkPartnerToCall(partnerId, partnerName, partnerVat, contractName, partnerEmail, partnerPhone) {
         try {
             await this.rpc("/helpdesk_contract_lookup/link_partner_to_call", {
                 phonecall_id: this.phonecallId,
                 partner_id: partnerId,
                 partner_name: partnerName,
                 partner_vat: partnerVat,
+                partner_email: partnerEmail,
+                partner_phone: partnerPhone,
                 contract_name: contractName || null,
             });
             const label = contractName
@@ -132,19 +134,23 @@ class ContractLookupAction extends Component {
         }
     }
 
-    async linkPartnerToCallAndOpen(partnerId, partnerName, partnerVat, contractName) {
-        const linked = await this.linkPartnerToCall(partnerId, partnerName, partnerVat, contractName);
+    async linkPartnerToCallAndOpen(partnerId, partnerName, partnerVat, contractName, partnerEmail, partnerPhone) {
+        const linked = await this.linkPartnerToCall(
+            partnerId, partnerName, partnerVat, contractName, partnerEmail, partnerPhone
+        );
         if (linked) {
             this.openPhonecall(partnerId);
         }
     }
 
-    async openPartnerInOdoo(partnerId, partnerName, partnerVat) {
+    async openPartnerInOdoo(partnerId, partnerName, partnerVat, partnerEmail, partnerPhone) {
         try {
             const response = await this.rpc("/helpdesk_contract_lookup/open_partner_in_odoo", {
                 partner_id: partnerId,
                 partner_name: partnerName,
                 partner_vat: partnerVat,
+                partner_email: partnerEmail,
+                partner_phone: partnerPhone,
             });
             this.action.doAction(
                 {
@@ -167,13 +173,14 @@ class ContractLookupAction extends Component {
         }
     }
 
-    async registerIncomingCall(partnerId, partnerName, partnerVat, partnerPhone) {
+    async registerIncomingCall(partnerId, partnerName, partnerVat, partnerPhone, partnerEmail) {
         try {
             const response = await this.rpc("/helpdesk_contract_lookup/register_incoming_call", {
                 partner_id: partnerId,
                 partner_name: partnerName,
                 partner_vat: partnerVat,
                 partner_phone: partnerPhone,
+                partner_email: partnerEmail,
             });
             this.action.doAction(
                 {

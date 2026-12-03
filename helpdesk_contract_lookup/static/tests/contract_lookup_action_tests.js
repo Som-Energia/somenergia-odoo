@@ -66,12 +66,16 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
                 partner_id: 42,
                 partner_name: "Example",
                 partner_vat: false,
+                partner_email: "lookup@example.com",
+                partner_phone: "900000001",
                 contract_name: "C005",
             });
             return deferred;
         };
 
-        const linking = lookup.linkPartnerToCallAndOpen(42, "Example", false, "C005");
+        const linking = lookup.linkPartnerToCallAndOpen(
+            42, "Example", false, "C005", "lookup@example.com", "900000001"
+        );
         assert.strictEqual(actions.length, 0, "The call stays closed while linking is pending");
         deferred.resolve({ status: "ok" });
         await linking;
@@ -97,6 +101,32 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         assert.strictEqual(actions.length, 0);
         assert.strictEqual(lookup.state.linkedContractNumber, null);
         assert.strictEqual(reloads, 1);
+    });
+
+    QUnit.test("opening a partner sends email and phone", async (assert) => {
+        lookup.rpc = async (route, params) => {
+            assert.strictEqual(route, "/helpdesk_contract_lookup/open_partner_in_odoo");
+            assert.deepEqual(params, {
+                partner_id: 42, partner_name: "Example", partner_vat: false,
+                partner_email: "lookup@example.com", partner_phone: "900000001",
+            });
+            return { odoo_partner_id: 84 };
+        };
+        await lookup.openPartnerInOdoo(42, "Example", false, "lookup@example.com", "900000001");
+        assert.strictEqual(actions[0].res_id, 84);
+    });
+
+    QUnit.test("registering an incoming call sends email and phone", async (assert) => {
+        lookup.rpc = async (route, params) => {
+            assert.strictEqual(route, "/helpdesk_contract_lookup/register_incoming_call");
+            assert.deepEqual(params, {
+                partner_id: 42, partner_name: "Example", partner_vat: false,
+                partner_email: "lookup@example.com", partner_phone: "900000001",
+            });
+            return { phonecall_id: 85 };
+        };
+        await lookup.registerIncomingCall(42, "Example", false, "900000001", "lookup@example.com");
+        assert.strictEqual(actions[0].res_id, 85);
     });
 
     QUnit.test("standalone linking returns false without an unhandled rejection", async (assert) => {

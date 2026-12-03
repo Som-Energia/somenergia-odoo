@@ -187,6 +187,22 @@ class TestLookupService(TransactionCase):
         self.assertEqual([contract["contract_id"] for contract in partners[43]["contracts"]], [5])
         self.assertIn("administradora", contracts.read.call_args.kwargs["fields"])
 
+    def test_partner_summary_exposes_email_and_prefers_phone_over_mobile(self):
+        for phone, mobile, expected in (
+            ("900000001", "600000001", "900000001"),
+            (False, "600000001", "600000001"),
+            (False, False, ""),
+        ):
+            with self.subTest(phone=phone, mobile=mobile):
+                self.erp_model("res.partner", records=[{
+                    "id": 42, "name": "Example", "www_email": "lookup@example.com",
+                    "www_phone": phone, "www_mobile": mobile,
+                }])
+                self.erp_model("giscedata.polissa")
+                partner = self.service._build_partner_summary(self.client, [42], 20)[0]
+                self.assertEqual(partner["email"], "lookup@example.com")
+                self.assertEqual(partner["primary_phone"], expected)
+
     def test_contract_details_validate_input_and_handle_missing_contracts(self):
         self.assertEqual(self.service.contract_details(), {"status": "ok", "contracts": {}})
         with self.assertRaises(ValidationError):
