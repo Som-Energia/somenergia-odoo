@@ -181,7 +181,7 @@ class HelpdeskContractLookupController(http.Controller):
 
         partner_model = request.env["res.partner"]
 
-        odoo_partner = partner_model.sudo().search(
+        odoo_partner = partner_model.sudo().with_context(active_test=False).search(
             [("som_erp_id", "=", partner_id)], limit=1
         )
         if not odoo_partner:

@@ -271,6 +271,35 @@ class TestLookupHttp(HttpCase):
                 result = self.rpc(endpoint, **params)
                 self.assertEqual(result["error"]["data"]["name"], "odoo.exceptions.ValidationError")
 
+    def test_archived_partner_call_history_after_registering_and_linking(self):
+        self.partner.active = False
+        self.login_agent()
+        registered = self.rpc(
+            "register_incoming_call", partner_id=self.partner.som_erp_id,
+        )["result"]
+        self.assertEqual(registered["status"], "ok")
+        linked = self.rpc(
+            "link_partner_to_call", phonecall_id=self.call.id, partner_id=self.partner.som_erp_id,
+        )["result"]
+        self.assertEqual(linked["status"], "ok")
+        history = self.rpc("partner_phonecalls", partner_id=self.partner.som_erp_id)["result"]
+        self.assertTrue(history["odoo_partner_found"])
+        self.assertEqual(
+            {call["id"] for call in history["phonecalls"]},
+            {self.call.id, registered["phonecall_id"]},
+        )
+        self.call.invalidate_recordset(["partner_id"])
+        self.assertEqual(self.call.partner_id, self.partner)
+        self.assertEqual(
+            self.env["crm.phonecall"].browse(registered["phonecall_id"]).partner_id, self.partner,
+        )
+        partners = self.env["res.partner"].with_context(active_test=False).search([
+            ("som_erp_id", "=", self.partner.som_erp_id),
+        ])
+        self.assertEqual(partners, self.partner)
+        self.partner.invalidate_recordset(["active"])
+        self.assertFalse(self.partner.active)
+
     def test_phonecalls_are_filtered_formatted_and_use_lookup_view(self):
         category = self.env["product.category"].create({"name": "Lookup category", "som_color": 2})
         self.call.write({
