@@ -37,6 +37,29 @@ class TestLookupService(TransactionCase):
         self.models[name] = model
         return model
 
+    def test_contacte_360_app_menu_opens_lookup_with_local_icon(self):
+        menu = self.env.ref("helpdesk_contract_lookup.menu_contacte_360_app")
+        action = self.env.ref("helpdesk_contract_lookup.action_helpdesk_contract_lookup")
+        self.assertFalse(menu.parent_id)
+        self.assertEqual(menu.action, action)
+        self.assertEqual(action.tag, "helpdesk_contract_lookup.main")
+        self.assertEqual(menu.web_icon, "helpdesk_contract_lookup,static/description/icon.png")
+        self.assertTrue(menu.web_icon_data)
+        self.assertEqual(menu.groups_id, self.env.ref("helpdesk_mgmt.group_helpdesk_user"))
+        menus = self.env["ir.ui.menu"]
+        self.assertIn(menu.id, menus.with_user(self.agent)._visible_menu_ids())
+        self.assertNotIn(menu.id, menus.with_user(self.other)._visible_menu_ids())
+        with self.assertRaises(AccessError):
+            menus.with_user(self.portal)._visible_menu_ids()
+        for xml_id, parent_xml_id in (
+            ("menu_helpdesk_contract_lookup_root", "helpdesk_mgmt.helpdesk_ticket_main_menu"),
+            ("menu_contacts_contacte_360", "contacts.menu_contacts"),
+        ):
+            with self.subTest(xml_id=xml_id):
+                existing = self.env.ref("helpdesk_contract_lookup." + xml_id)
+                self.assertEqual(existing.parent_id, self.env.ref(parent_xml_id))
+                self.assertEqual(existing.action, action)
+
     def test_public_methods_reject_non_helpdesk_users(self):
         for model in ("res.partner", "giscedata.polissa"):
             self.erp_model(model)

@@ -6,6 +6,15 @@
     </record>
 
     <menuitem
+        id="menu_contacte_360_app"
+        name="Contacte 360"
+        action="action_helpdesk_contract_lookup"
+        web_icon="helpdesk_contract_lookup,static/description/icon.png"
+        sequence="30"
+        groups="helpdesk_mgmt.group_helpdesk_user"
+    />
+
+    <menuitem
         id="menu_helpdesk_contract_lookup_root"
         name="Contacte 360"
         parent="helpdesk_mgmt.helpdesk_ticket_main_menu"
