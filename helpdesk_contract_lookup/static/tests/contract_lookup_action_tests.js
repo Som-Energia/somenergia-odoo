@@ -21,7 +21,11 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         Object.assign(lookup, {
             phonecallId: 123,
             phonecallFormViewId: 456,
-            state: { linkedPartnerId: 7, linkedContractNumber: "Previous contract" },
+            state: {
+                linkedPartnerId: 7, linkedContractNumber: "Previous contract",
+                historyTabByPartner: {}, ticketsByPartner: {},
+                loadingTicketsByPartner: {}, ticketErrorsByPartner: {},
+            },
             rpc: async () => ({ status: "ok" }),
             action: { doAction: (action) => actions.push(action) },
             notification: { add: (message, options) => notifications.push({ message, options }) },
@@ -127,6 +131,70 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         };
         await lookup.registerIncomingCall(42, "Example", false, "900000001", "lookup@example.com");
         assert.strictEqual(actions[0].res_id, 85);
+    });
+
+    QUnit.test("ticket tab loads once and opens the native list action", async (assert) => {
+        let requests = 0;
+        const action = {
+            type: "ir.actions.act_window", res_model: "helpdesk.ticket",
+            domain: [["partner_id", "child_of", 84]], view_mode: "tree,form",
+            views: [[false, "tree"], [false, "form"]],
+        };
+        lookup.rpc = async (route, params) => {
+            requests++;
+            assert.strictEqual(route, "/helpdesk_contract_lookup/partner_tickets");
+            assert.deepEqual(params, { partner_id: 42 });
+            return { tickets: [{ id: 5 }], total: 1, action, odoo_partner_found: true };
+        };
+        await lookup.setHistoryTab(42, "tickets");
+        await lookup.setHistoryTab(42, "calls");
+        await lookup.setHistoryTab(42, "tickets");
+        assert.strictEqual(requests, 1);
+        assert.strictEqual(lookup.state.historyTabByPartner[42], "tickets");
+        lookup.openPartnerTickets(42);
+        assert.strictEqual(actions[0], action);
+    });
+
+    QUnit.test("ticket failures can be retried without caching an empty result", async (assert) => {
+        lookup.rpc = async () => { throw new Error("Access denied"); };
+        await lookup.setHistoryTab(42, "tickets");
+        assert.strictEqual(lookup.state.ticketErrorsByPartner[42], "Access denied");
+        assert.strictEqual(lookup.state.ticketsByPartner[42], undefined);
+        assert.strictEqual(lookup.state.loadingTicketsByPartner[42], false);
+        lookup.rpc = async () => ({ tickets: [], total: 0, odoo_partner_found: true });
+        await lookup.loadPartnerTickets(42);
+        assert.strictEqual(lookup.state.ticketErrorsByPartner[42], undefined);
+        assert.deepEqual(lookup.state.ticketsByPartner[42].tickets, []);
+    });
+
+    QUnit.test("ticket dialog refreshes the preview on close", async (assert) => {
+        lookup.state.historyTabByPartner[42] = "tickets";
+        lookup.state.ticketsByPartner[42] = { tickets: [{ id: 5 }] };
+        lookup.rpc = async () => ({ tickets: [{ id: 6 }], total: 1 });
+        lookup.action.doAction = async (action, options) => {
+            assert.strictEqual(action.res_model, "helpdesk.ticket");
+            assert.strictEqual(action.res_id, 5);
+            assert.strictEqual(action.target, "new");
+            await options.onClose();
+        };
+        await lookup.openTicket(5, 42);
+        assert.deepEqual(lookup.state.ticketsByPartner[42].tickets, [{ id: 6 }]);
+    });
+
+    QUnit.test("ticket requests are deduplicated and isolated from a new search", async (assert) => {
+        const deferred = makeDeferred();
+        let requests = 0;
+        lookup.rpc = () => { requests++; return deferred; };
+        const pending = lookup.loadPartnerTickets(42);
+        await lookup.loadPartnerTickets(42);
+        assert.strictEqual(requests, 1);
+        lookup.state.ticketsByPartner = {};
+        lookup.state.loadingTicketsByPartner = {};
+        lookup.state.ticketErrorsByPartner = {};
+        deferred.resolve({ tickets: [{ id: 5 }], total: 1 });
+        await pending;
+        assert.deepEqual(lookup.state.ticketsByPartner, {});
+        assert.deepEqual(lookup.state.loadingTicketsByPartner, {});
     });
 
     QUnit.test("standalone linking returns false without an unhandled rejection", async (assert) => {
