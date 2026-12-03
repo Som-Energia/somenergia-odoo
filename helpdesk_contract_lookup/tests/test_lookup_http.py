@@ -80,7 +80,7 @@ class TestLookupHttp(HttpCase):
         self.authenticate(self.other.login, self.other.login)
         for endpoint in (
             "search", "contract_details", "phonecall_form_view_id", "link_partner_to_call",
-            "open_partner_in_odoo", "register_incoming_call", "partner_phonecalls",
+            "open_partner_in_odoo", "register_incoming_call", "partner_phonecalls", "partner_tickets",
         ):
             with self.subTest(endpoint=endpoint):
                 result = self.rpc(endpoint)
@@ -264,12 +264,100 @@ class TestLookupHttp(HttpCase):
         self.login_agent()
         for endpoint, params in (
             ("link_partner_to_call", {}), ("open_partner_in_odoo", {}),
-            ("register_incoming_call", {}), ("partner_phonecalls", {}),
+            ("register_incoming_call", {}), ("partner_phonecalls", {}), ("partner_tickets", {}),
             ("link_partner_to_call", {"phonecall_id": 2147483647, "partner_id": self.partner.som_erp_id}),
         ):
             with self.subTest(endpoint=endpoint, params=params):
                 result = self.rpc(endpoint, **params)
                 self.assertEqual(result["error"]["data"]["name"], "odoo.exceptions.ValidationError")
+
+    def _create_ticket(self, partner=None, **values):
+        return self.env["helpdesk.ticket"].create({
+            "name": "Lookup ticket", "description": "<p>Lookup test</p>",
+            "partner_id": (partner or self.partner).id, **values,
+        })
+
+    def test_tickets_match_native_action_with_child_contacts_and_archived_partner(self):
+        child = self.env["res.partner"].create({"name": "Child contact", "parent_id": self.partner.id})
+        grandchild = self.env["res.partner"].create({"name": "Grandchild", "parent_id": child.id})
+        stage = self.env["helpdesk.ticket.stage"].create({"name": "Closed lookup", "closed": True})
+        team = self.env["helpdesk.ticket.team"].create({"name": "Lookup team"})
+        direct = self._create_ticket(user_id=self.agent.id, team_id=team.id)
+        closed = self._create_ticket(partner=child, stage_id=stage.id)
+        descendant = self._create_ticket(partner=grandchild)
+        self._create_ticket(active=False)
+        self._create_ticket(partner=self.other.partner_id)
+        self.login_agent()
+        result = self.rpc("partner_tickets", partner_id=self.partner.som_erp_id)["result"]
+        native = self.partner.with_user(self.agent).action_view_helpdesk_tickets()
+        self.assertEqual(result["action"]["domain"], [
+            list(term) for term in native["domain"]
+        ])
+        self.assertNotEqual(result["action"]["context"].get("active_test"), False)
+        self.assertEqual(result["action"]["views"], [[False, "tree"], [False, "form"]])
+        self.assertTrue(result["odoo_partner_found"])
+        self.assertEqual({ticket["id"] for ticket in result["tickets"]}, {direct.id, closed.id, descendant.id})
+        self.assertEqual(result["total"], 3)
+        detail = next(ticket for ticket in result["tickets"] if ticket["id"] == direct.id)
+        self.assertEqual(detail["number"], direct.number)
+        self.assertEqual(detail["name"], direct.name)
+        self.assertEqual(detail["stage"], direct.stage_id.name)
+        self.assertEqual(detail["team"], team.name)
+        self.assertEqual(detail["assigned_user"], self.agent.name)
+        self.assertTrue(detail["write_date"])
+        self.partner.active = False
+        archived = self.rpc("partner_tickets", partner_id=self.partner.som_erp_id)["result"]
+        native_tickets = self.env["helpdesk.ticket"].with_user(self.agent).search(native["domain"])
+        self.assertTrue(archived["odoo_partner_found"])
+        self.assertEqual({ticket["id"] for ticket in archived["tickets"]}, set(native_tickets.ids))
+        self.assertEqual(archived["total"], len(native_tickets))
+        self.partner.invalidate_recordset(["active"])
+        self.assertFalse(self.partner.active)
+
+    def test_tickets_respect_record_rules_in_list_and_count(self):
+        visible = self._create_ticket()
+        hidden = self._create_ticket(name="Restricted ticket")
+        self.env["ir.rule"].create({
+            "name": "Hide lookup test ticket",
+            "model_id": self.env["ir.model"]._get_id("helpdesk.ticket"),
+            "domain_force": "[('id', '!=', %s)]" % hidden.id,
+        })
+        self.login_agent()
+        result = self.rpc("partner_tickets", partner_id=self.partner.som_erp_id)["result"]
+        self.assertEqual(result["total"], 1)
+        self.assertEqual([ticket["id"] for ticket in result["tickets"]], [visible.id])
+
+    def test_tickets_preview_is_bounded_and_ordered(self):
+        for index in range(22):
+            self._create_ticket(name="Preview ticket %s" % index)
+        expected = self.env["helpdesk.ticket"].search(
+            [("partner_id", "=", self.partner.id)], order="write_date desc, id desc", limit=20,
+        )
+        self.login_agent()
+        result = self.rpc("partner_tickets", partner_id=self.partner.som_erp_id)["result"]
+        self.assertEqual(result["total"], 22)
+        self.assertEqual([ticket["id"] for ticket in result["tickets"]], expected.ids)
+
+    def test_ticket_lookup_does_not_create_contacts(self):
+        self.login_agent()
+        result = self.rpc("partner_tickets", partner_id=987654399)["result"]
+        self.assertEqual(result, {"tickets": [], "total": 0, "odoo_partner_found": False, "action": False})
+        self.assertFalse(self.env["res.partner"].with_context(active_test=False).search([
+            ("som_erp_id", "=", 987654399),
+        ]))
+        empty = self.rpc("partner_tickets", partner_id=self.partner.som_erp_id)["result"]
+        self.assertTrue(empty["odoo_partner_found"])
+        self.assertEqual((empty["tickets"], empty["total"]), ([], 0))
+
+    def test_ticket_lookup_rejects_invalid_partner_ids(self):
+        self.login_agent()
+        for value in (False, True, 0, -1, "987654321", [], {}):
+            with self.subTest(value=value):
+                result = self.rpc("partner_tickets", partner_id=value)
+                self.assertEqual(result["error"]["data"]["name"], "odoo.exceptions.ValidationError")
+
+    def test_ticket_lookup_requires_authentication(self):
+        self.assertIn("error", self.rpc("partner_tickets", partner_id=self.partner.som_erp_id))
 
     def test_archived_partner_call_history_after_registering_and_linking(self):
         self.partner.active = False
