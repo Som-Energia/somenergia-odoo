@@ -345,7 +345,9 @@
                                             t-att-aria-selected="state.historyTabByPartner[partner.id] === 'tickets' ? 'true' : 'false'"
                                             t-on-click="() => this.setHistoryTab(partner.id, 'tickets')">
                                             Tickets
-                                            <span t-if="state.ticketsByPartner[partner.id]" class="badge bg-secondary ms-1">
+                                            <i t-if="state.loadingTicketsByPartner[partner.id]"
+                                                class="fa fa-spinner fa-spin ms-1" role="status" aria-label="Loading ticket count"/>
+                                            <span t-elif="state.ticketsByPartner[partner.id]" class="badge bg-secondary ms-1">
                                                 <t t-esc="state.ticketsByPartner[partner.id].total"/>
                                             </span>
                                         </button>

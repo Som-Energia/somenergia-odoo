@@ -78,10 +78,11 @@ class ContractLookupAction extends Component {
         try {
             const result = await this._rpcSearch();
             this.state.result = result;
-            // Auto-load phonecalls for all found partners (fire and forget)
+            // Load partner history in the background so both tab counts are available.
             if (result && result.partners) {
                 for (const partner of result.partners) {
                     this.loadPartnerPhonecalls(partner.id);
+                    this.loadPartnerTickets(partner.id);
                 }
             }
         } catch (error) {
@@ -307,9 +308,7 @@ class ContractLookupAction extends Component {
         delete this.state.ticketsByPartner[partnerId];
         delete this.state.loadingTicketsByPartner[partnerId];
         delete this.state.ticketErrorsByPartner[partnerId];
-        if (this.state.historyTabByPartner[partnerId] === "tickets") {
-            return this.loadPartnerTickets(partnerId);
-        }
+        return this.loadPartnerTickets(partnerId);
     }
 
     formatTicketDate(value) {
