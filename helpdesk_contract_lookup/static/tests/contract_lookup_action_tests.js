@@ -21,8 +21,14 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         Object.assign(lookup, {
             phonecallId: 123,
             phonecallFormViewId: 456,
-            state: { linkedPartnerId: 7, linkedContractNumber: "Previous contract" },
-            rpc: async () => ({ status: "ok" }),
+            state: {
+                linkedPartnerId: 7, linkedContractNumber: "Previous contract",
+                historyTabByPartner: {}, ticketsByPartner: {},
+                loadingTicketsByPartner: {}, ticketErrorsByPartner: {},
+            },
+            rpc: async (route) => route === "/helpdesk_contract_lookup/partner_tickets"
+                ? { tickets: [], total: 0, odoo_partner_found: true }
+                : { status: "ok" },
             action: { doAction: (action) => actions.push(action) },
             notification: { add: (message, options) => notifications.push({ message, options }) },
             _reloadAllPhonecalls: () => reloads++,
@@ -43,7 +49,48 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         assert.strictEqual(await lookup._rpcSearch(), result);
     });
 
+    QUnit.test("search loads ticket counts in the background without selecting Tickets", async (assert) => {
+        lookup.state.field = "name";
+        lookup.state.value = "Example";
+        const deferred = makeDeferred();
+        const ticketPartners = [];
+        const ticketLoads = [];
+        const loadTickets = lookup.loadPartnerTickets.bind(lookup);
+        lookup.loadPartnerTickets = (partnerId) => {
+            const pending = loadTickets(partnerId);
+            ticketLoads.push(pending);
+            return pending;
+        };
+        lookup.rpc = async (route, params) => {
+            if (route === "/helpdesk_contract_lookup/search") {
+                return { partners: [{ id: 42 }, { id: 43 }] };
+            }
+            if (route === "/helpdesk_contract_lookup/partner_tickets") {
+                ticketPartners.push(params.partner_id);
+                await deferred;
+                return { tickets: [], total: params.partner_id === 42 ? 3 : 0, odoo_partner_found: true };
+            }
+            return { phonecalls: [], odoo_partner_found: true };
+        };
+
+        await lookup.onSearch();
+        assert.deepEqual(ticketPartners, [42, 43]);
+        assert.strictEqual(lookup.state.loading, false, "Search results do not wait for ticket counts");
+        assert.strictEqual(lookup.state.historyTabByPartner[42], undefined, "Phone calls stays selected");
+        assert.strictEqual(Boolean(lookup.state.loadingTicketsByPartner[42]), true);
+        assert.strictEqual(lookup.state.ticketsByPartner[42], undefined, "Unknown count is not shown as zero");
+        await lookup.setHistoryTab(42, "tickets");
+        assert.deepEqual(ticketPartners, [42, 43], "Selecting Tickets reuses the pending request");
+        deferred.resolve();
+        await Promise.all(ticketLoads);
+        assert.strictEqual(lookup.state.ticketsByPartner[42].total, 3);
+        assert.strictEqual(lookup.state.ticketsByPartner[43].total, 0);
+        assert.strictEqual(lookup.state.loadingTicketsByPartner[42], false);
+    });
+
     QUnit.test("failed linking does not open the call or change the linked partner", async (assert) => {
+        const cached = { tickets: [], odoo_partner_found: false };
+        lookup.state.ticketsByPartner[42] = cached;
         lookup.rpc = async () => {
             throw new Error("Link rejected");
         };
@@ -54,12 +101,16 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         assert.strictEqual(lookup.state.linkedPartnerId, 7);
         assert.strictEqual(lookup.state.linkedContractNumber, "Previous contract");
         assert.strictEqual(reloads, 0);
+        assert.strictEqual(lookup.state.ticketsByPartner[42], cached);
         assert.deepEqual(notifications, [{ message: "Link rejected", options: { type: "danger" } }]);
     });
 
     QUnit.test("successful linking opens the call only after the RPC completes", async (assert) => {
         const deferred = makeDeferred();
         lookup.rpc = (route, params) => {
+            if (route === "/helpdesk_contract_lookup/partner_tickets") {
+                return Promise.resolve({ tickets: [], total: 0, odoo_partner_found: true });
+            }
             assert.strictEqual(route, "/helpdesk_contract_lookup/link_partner_to_call");
             assert.deepEqual(params, {
                 phonecall_id: 123,
@@ -95,12 +146,14 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
     });
 
     QUnit.test("standalone linking returns true without opening the call", async (assert) => {
+        lookup.state.ticketsByPartner[42] = { tickets: [], odoo_partner_found: false };
         const linked = await lookup.linkPartnerToCall(42, "Example", false);
 
         assert.strictEqual(linked, true);
         assert.strictEqual(actions.length, 0);
         assert.strictEqual(lookup.state.linkedContractNumber, null);
         assert.strictEqual(reloads, 1);
+        assert.strictEqual(lookup.state.ticketsByPartner[42].odoo_partner_found, true);
     });
 
     QUnit.test("opening a partner sends email and phone", async (assert) => {
@@ -117,7 +170,11 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
     });
 
     QUnit.test("registering an incoming call sends email and phone", async (assert) => {
+        lookup.state.ticketsByPartner[42] = { tickets: [], odoo_partner_found: false };
         lookup.rpc = async (route, params) => {
+            if (route === "/helpdesk_contract_lookup/partner_tickets") {
+                return { tickets: [], total: 0, odoo_partner_found: true };
+            }
             assert.strictEqual(route, "/helpdesk_contract_lookup/register_incoming_call");
             assert.deepEqual(params, {
                 partner_id: 42, partner_name: "Example", partner_vat: false,
@@ -127,6 +184,156 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         };
         await lookup.registerIncomingCall(42, "Example", false, "900000001", "lookup@example.com");
         assert.strictEqual(actions[0].res_id, 85);
+        assert.strictEqual(lookup.state.ticketsByPartner[42].odoo_partner_found, true);
+    });
+
+    for (const method of ["linkPartnerToCall", "registerIncomingCall"]) {
+        QUnit.test(`${method} refreshes ticket counts while Phone calls is selected`, async (assert) => {
+            lookup.state.historyTabByPartner[42] = "calls";
+            lookup.state.ticketsByPartner[42] = { tickets: [], odoo_partner_found: false };
+            const refreshed = { tickets: [], total: 0, odoo_partner_found: true };
+            let ticketRequests = 0;
+            lookup.rpc = async (route) => {
+                if (route === "/helpdesk_contract_lookup/partner_tickets") {
+                    ticketRequests++;
+                    return refreshed;
+                }
+                return { status: "ok", phonecall_id: 85 };
+            };
+            await lookup[method](42, "Example", false);
+            assert.strictEqual(lookup.state.ticketsByPartner[42], refreshed);
+            assert.strictEqual(ticketRequests, 1);
+            await lookup.setHistoryTab(42, "tickets");
+            assert.strictEqual(ticketRequests, 1);
+            assert.strictEqual(lookup.state.ticketsByPartner[42], refreshed);
+        });
+
+        QUnit.test(`${method} refreshes the active Tickets tab after success`, async (assert) => {
+            lookup.state.historyTabByPartner[42] = "tickets";
+            lookup.state.ticketsByPartner[42] = { tickets: [], odoo_partner_found: false };
+            const refreshed = { tickets: [], total: 0, odoo_partner_found: true };
+            let ticketRequests = 0;
+            lookup.rpc = async (route) => {
+                if (route === "/helpdesk_contract_lookup/partner_tickets") {
+                    ticketRequests++;
+                    return refreshed;
+                }
+                return { status: "ok", phonecall_id: 85 };
+            };
+            await lookup[method](42, "Example", false);
+            assert.strictEqual(ticketRequests, 1);
+            assert.strictEqual(lookup.state.ticketsByPartner[42], refreshed);
+        });
+
+        QUnit.test(`${method} preserves the ticket cache while pending or rejected`, async (assert) => {
+            const cached = { tickets: [], odoo_partner_found: false };
+            lookup.state.historyTabByPartner[42] = "tickets";
+            lookup.state.ticketsByPartner[42] = cached;
+            const deferred = makeDeferred();
+            lookup.rpc = () => deferred;
+            const pending = lookup[method](42, "Example", false);
+            assert.strictEqual(lookup.state.ticketsByPartner[42], cached);
+            deferred.reject(new Error("Call action rejected"));
+            await pending;
+            assert.strictEqual(lookup.state.ticketsByPartner[42], cached);
+            assert.strictEqual(actions.length, 0);
+        });
+    }
+
+    for (const staleFails of [false, true]) {
+        for (const staleFirst of [false, true]) {
+            QUnit.test(`invalidated ticket request cannot restore stale ${staleFails ? "errors" : "results"} (${staleFirst ? "first" : "last"})`, async (assert) => {
+                const stale = makeDeferred();
+                const fresh = makeDeferred();
+                const refreshed = { tickets: [], total: 0, odoo_partner_found: true };
+                let requests = 0;
+                lookup.rpc = () => ++requests === 1 ? stale : fresh;
+                lookup.state.historyTabByPartner[42] = "tickets";
+                const oldRequest = lookup.loadPartnerTickets(42);
+                const newRequest = lookup.reloadPartnerTickets(42);
+                assert.strictEqual(requests, 2);
+                if (!staleFirst) {
+                    fresh.resolve(refreshed);
+                    await newRequest;
+                }
+                if (staleFails) {
+                    stale.reject(new Error("Obsolete request"));
+                } else {
+                    stale.resolve({ tickets: [], odoo_partner_found: false });
+                }
+                await oldRequest;
+                assert.strictEqual(lookup.state.ticketErrorsByPartner[42], undefined);
+                if (staleFirst) {
+                    assert.strictEqual(lookup.state.ticketsByPartner[42], undefined);
+                    assert.strictEqual(Boolean(lookup.state.loadingTicketsByPartner[42]), true);
+                    fresh.resolve(refreshed);
+                    await newRequest;
+                }
+                assert.strictEqual(lookup.state.ticketsByPartner[42], refreshed);
+                assert.strictEqual(lookup.state.loadingTicketsByPartner[42], false);
+            });
+        }
+    }
+
+    QUnit.test("ticket tab loads once and retains the complete ticket list", async (assert) => {
+        let requests = 0;
+        const tickets = Array.from({ length: 22 }, (_, id) => ({ id: id + 1 }));
+        lookup.rpc = async (route, params) => {
+            requests++;
+            assert.strictEqual(route, "/helpdesk_contract_lookup/partner_tickets");
+            assert.deepEqual(params, { partner_id: 42 });
+            return { tickets, total: tickets.length, odoo_partner_found: true };
+        };
+        await lookup.setHistoryTab(42, "tickets");
+        await lookup.setHistoryTab(42, "calls");
+        await lookup.setHistoryTab(42, "tickets");
+        assert.strictEqual(requests, 1);
+        assert.strictEqual(lookup.state.historyTabByPartner[42], "tickets");
+        assert.deepEqual(lookup.state.ticketsByPartner[42].tickets, tickets);
+        assert.strictEqual(lookup.state.ticketsByPartner[42].total, tickets.length);
+        assert.strictEqual(actions.length, 0);
+    });
+
+    QUnit.test("ticket failures can be retried without caching an empty result", async (assert) => {
+        lookup.rpc = async () => { throw new Error("Access denied"); };
+        await lookup.setHistoryTab(42, "tickets");
+        assert.strictEqual(lookup.state.ticketErrorsByPartner[42], "Access denied");
+        assert.strictEqual(lookup.state.ticketsByPartner[42], undefined);
+        assert.strictEqual(lookup.state.loadingTicketsByPartner[42], false);
+        lookup.rpc = async () => ({ tickets: [], total: 0, odoo_partner_found: true });
+        await lookup.loadPartnerTickets(42);
+        assert.strictEqual(lookup.state.ticketErrorsByPartner[42], undefined);
+        assert.deepEqual(lookup.state.ticketsByPartner[42].tickets, []);
+    });
+
+    QUnit.test("ticket dialog refreshes the preview on close", async (assert) => {
+        lookup.state.historyTabByPartner[42] = "tickets";
+        lookup.state.ticketsByPartner[42] = { tickets: [{ id: 5 }] };
+        lookup.rpc = async () => ({ tickets: [{ id: 6 }], total: 1 });
+        lookup.action.doAction = async (action, options) => {
+            assert.strictEqual(action.res_model, "helpdesk.ticket");
+            assert.strictEqual(action.res_id, 5);
+            assert.strictEqual(action.target, "new");
+            await options.onClose();
+        };
+        await lookup.openTicket(5, 42);
+        assert.deepEqual(lookup.state.ticketsByPartner[42].tickets, [{ id: 6 }]);
+    });
+
+    QUnit.test("ticket requests are deduplicated and isolated from a new search", async (assert) => {
+        const deferred = makeDeferred();
+        let requests = 0;
+        lookup.rpc = () => { requests++; return deferred; };
+        const pending = lookup.loadPartnerTickets(42);
+        await lookup.loadPartnerTickets(42);
+        assert.strictEqual(requests, 1);
+        lookup.state.ticketsByPartner = {};
+        lookup.state.loadingTicketsByPartner = {};
+        lookup.state.ticketErrorsByPartner = {};
+        deferred.resolve({ tickets: [{ id: 5 }], total: 1 });
+        await pending;
+        assert.deepEqual(lookup.state.ticketsByPartner, {});
+        assert.deepEqual(lookup.state.loadingTicketsByPartner, {});
     });
 
     QUnit.test("standalone linking returns false without an unhandled rejection", async (assert) => {
