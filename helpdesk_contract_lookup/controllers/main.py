@@ -183,19 +183,16 @@ class HelpdeskContractLookupController(http.Controller):
             [("som_erp_id", "=", partner_id)], limit=1
         )
         if not partner:
-            return {"tickets": [], "total": 0, "odoo_partner_found": False, "action": False}
+            return {"tickets": [], "total": 0, "odoo_partner_found": False}
 
         # Restore the normal context so archived contacts do not include archived tickets.
         action = partner.with_context(request.env.context).action_view_helpdesk_tickets()
-        # JSON routes bypass call_button's action cleaning; the web client needs views.
-        action.setdefault("views", [(False, mode) for mode in action["view_mode"].split(",")])
         tickets_model = request.env["helpdesk.ticket"]
         domain = action["domain"]
-        tickets = tickets_model.search(domain, order="write_date desc, id desc", limit=20)
+        tickets = tickets_model.search(domain, order="write_date desc, id desc")
         return {
             "odoo_partner_found": True,
-            "total": tickets_model.search_count(domain),
-            "action": action,
+            "total": len(tickets),
             "tickets": [{
                 "id": ticket.id,
                 "number": ticket.number,

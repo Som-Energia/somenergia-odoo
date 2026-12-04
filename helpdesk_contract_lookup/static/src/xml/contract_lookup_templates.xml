@@ -438,15 +438,8 @@
                                                 No Odoo partner found.
                                             </div>
                                             <t t-else="">
-                                                <button type="button" class="btn btn-sm btn-outline-primary mb-2"
-                                                    t-on-click="() => this.openPartnerTickets(partner.id)">
-                                                    <i class="fa fa-list me-1"/>View all tickets
-                                                </button>
                                                 <div t-if="!history.total" class="text-muted small fst-italic">No tickets found.</div>
                                                 <div t-else="" style="max-height: 320px; overflow-y: auto;">
-                                                    <div t-if="history.total > history.tickets.length" class="text-muted small mb-2">
-                                                        Showing <t t-esc="history.tickets.length"/> of <t t-esc="history.total"/> tickets.
-                                                    </div>
                                                     <div t-foreach="history.tickets" t-as="ticket" t-key="ticket.id" class="border-bottom pb-2 mb-2">
                                                         <div class="d-flex align-items-center justify-content-between gap-1">
                                                             <span class="badge bg-secondary"><t t-esc="ticket.stage"/></span>

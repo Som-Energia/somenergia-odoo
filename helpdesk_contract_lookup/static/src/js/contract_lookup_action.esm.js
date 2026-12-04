@@ -325,13 +325,6 @@ class ContractLookupAction extends Component {
         }, { onClose: () => this.reloadPartnerTickets(partnerId) });
     }
 
-    openPartnerTickets(partnerId) {
-        const result = this.state.ticketsByPartner[partnerId];
-        if (result && result.action) {
-            return this.action.doAction(result.action);
-        }
-    }
-
     async loadPartnerPhonecalls(partnerId) {
         if (!partnerId || typeof partnerId !== "number") return;
         // Skip if already loaded or currently loading

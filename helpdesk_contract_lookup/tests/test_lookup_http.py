@@ -290,11 +290,8 @@ class TestLookupHttp(HttpCase):
         self.login_agent()
         result = self.rpc("partner_tickets", partner_id=self.partner.som_erp_id)["result"]
         native = self.partner.with_user(self.agent).action_view_helpdesk_tickets()
-        self.assertEqual(result["action"]["domain"], [
-            list(term) for term in native["domain"]
-        ])
-        self.assertNotEqual(result["action"]["context"].get("active_test"), False)
-        self.assertEqual(result["action"]["views"], [[False, "tree"], [False, "form"]])
+        native_tickets = self.env["helpdesk.ticket"].with_user(self.agent).search(native["domain"])
+        self.assertEqual({ticket["id"] for ticket in result["tickets"]}, set(native_tickets.ids))
         self.assertTrue(result["odoo_partner_found"])
         self.assertEqual({ticket["id"] for ticket in result["tickets"]}, {direct.id, closed.id, descendant.id})
         self.assertEqual(result["total"], 3)
@@ -327,21 +324,22 @@ class TestLookupHttp(HttpCase):
         self.assertEqual(result["total"], 1)
         self.assertEqual([ticket["id"] for ticket in result["tickets"]], [visible.id])
 
-    def test_tickets_preview_is_bounded_and_ordered(self):
+    def test_all_tickets_are_returned_in_update_order(self):
         for index in range(22):
             self._create_ticket(name="Preview ticket %s" % index)
         expected = self.env["helpdesk.ticket"].search(
-            [("partner_id", "=", self.partner.id)], order="write_date desc, id desc", limit=20,
+            [("partner_id", "=", self.partner.id)], order="write_date desc, id desc",
         )
         self.login_agent()
         result = self.rpc("partner_tickets", partner_id=self.partner.som_erp_id)["result"]
         self.assertEqual(result["total"], 22)
+        self.assertEqual(len(result["tickets"]), 22)
         self.assertEqual([ticket["id"] for ticket in result["tickets"]], expected.ids)
 
     def test_ticket_lookup_does_not_create_contacts(self):
         self.login_agent()
         result = self.rpc("partner_tickets", partner_id=987654399)["result"]
-        self.assertEqual(result, {"tickets": [], "total": 0, "odoo_partner_found": False, "action": False})
+        self.assertEqual(result, {"tickets": [], "total": 0, "odoo_partner_found": False})
         self.assertFalse(self.env["res.partner"].with_context(active_test=False).search([
             ("som_erp_id", "=", 987654399),
         ]))

@@ -37,14 +37,14 @@ Standard Odoo routing through `References` and `In-Reply-To` is unchanged.
 The right-hand history panel has **Phone calls** and **Tickets** tabs.
 Tickets load in the background for each search result so their count is visible
 without opening the tab. A spinner appears while the count loads.
-The preview shows the 20 most recently updated records,
+The scrollable list shows all accessible tickets, ordered by most recently updated,
 with their number, title, stage, team, assignee and update time.
-Open a ticket in a dialog or use **View all tickets** for the full native list.
+Open individual tickets in a dialog directly from the list.
 Closing a ticket dialog or successfully registering/linking a call refreshes
-the preview and count, even when the Tickets tab is not selected.
+the list and count, even when the Tickets tab is not selected.
 
 Ticket scope comes from the native contact's Helpdesk button (`partner_id child_of`
-the Odoo contact), including child contacts. Both the preview and its count respect
+the Odoo contact), including child contacts. Both the list and its count respect
 the current user's access rights and record rules. Native active-record filtering
 is preserved; closed stages are not excluded.
 Resolving an ERP contact includes archived Odoo contacts but never creates,

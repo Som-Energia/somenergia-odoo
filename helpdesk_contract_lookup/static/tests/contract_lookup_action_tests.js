@@ -211,7 +211,7 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         QUnit.test(`${method} refreshes the active Tickets tab after success`, async (assert) => {
             lookup.state.historyTabByPartner[42] = "tickets";
             lookup.state.ticketsByPartner[42] = { tickets: [], odoo_partner_found: false };
-            const refreshed = { tickets: [], total: 0, odoo_partner_found: true, action: { name: "Tickets" } };
+            const refreshed = { tickets: [], total: 0, odoo_partner_found: true };
             let ticketRequests = 0;
             lookup.rpc = async (route) => {
                 if (route === "/helpdesk_contract_lookup/partner_tickets") {
@@ -223,8 +223,6 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
             await lookup[method](42, "Example", false);
             assert.strictEqual(ticketRequests, 1);
             assert.strictEqual(lookup.state.ticketsByPartner[42], refreshed);
-            lookup.openPartnerTickets(42);
-            assert.strictEqual(actions[actions.length - 1], refreshed.action);
         });
 
         QUnit.test(`${method} preserves the ticket cache while pending or rejected`, async (assert) => {
@@ -277,26 +275,23 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         }
     }
 
-    QUnit.test("ticket tab loads once and opens the native list action", async (assert) => {
+    QUnit.test("ticket tab loads once and retains the complete ticket list", async (assert) => {
         let requests = 0;
-        const action = {
-            type: "ir.actions.act_window", res_model: "helpdesk.ticket",
-            domain: [["partner_id", "child_of", 84]], view_mode: "tree,form",
-            views: [[false, "tree"], [false, "form"]],
-        };
+        const tickets = Array.from({ length: 22 }, (_, id) => ({ id: id + 1 }));
         lookup.rpc = async (route, params) => {
             requests++;
             assert.strictEqual(route, "/helpdesk_contract_lookup/partner_tickets");
             assert.deepEqual(params, { partner_id: 42 });
-            return { tickets: [{ id: 5 }], total: 1, action, odoo_partner_found: true };
+            return { tickets, total: tickets.length, odoo_partner_found: true };
         };
         await lookup.setHistoryTab(42, "tickets");
         await lookup.setHistoryTab(42, "calls");
         await lookup.setHistoryTab(42, "tickets");
         assert.strictEqual(requests, 1);
         assert.strictEqual(lookup.state.historyTabByPartner[42], "tickets");
-        lookup.openPartnerTickets(42);
-        assert.strictEqual(actions[0], action);
+        assert.deepEqual(lookup.state.ticketsByPartner[42].tickets, tickets);
+        assert.strictEqual(lookup.state.ticketsByPartner[42].total, tickets.length);
+        assert.strictEqual(actions.length, 0);
     });
 
     QUnit.test("ticket failures can be retried without caching an empty result", async (assert) => {
