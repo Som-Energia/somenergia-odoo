@@ -118,6 +118,7 @@ class ContractLookupAction extends Component {
                 partner_phone: partnerPhone,
                 contract_name: contractName || null,
             });
+            this.reloadPartnerTickets(partnerId);
             const label = contractName
                 ? `Partner "${partnerName}" / Contract "${contractName}" linked to call.`
                 : `Partner "${partnerName}" linked to call.`;
@@ -192,6 +193,7 @@ class ContractLookupAction extends Component {
                 partner_phone: partnerPhone,
                 partner_email: partnerEmail,
             });
+            this.reloadPartnerTickets(partnerId);
             this.action.doAction(
                 {
                     type: "ir.actions.act_window",
@@ -279,22 +281,32 @@ class ContractLookupAction extends Component {
         const loading = this.state.loadingTicketsByPartner;
         const errors = this.state.ticketErrorsByPartner;
         if (results[partnerId] !== undefined || loading[partnerId]) return;
-        loading[partnerId] = true;
+        // A superseded response must not restore stale results or clear a newer loader.
+        const requestId = Symbol();
+        loading[partnerId] = requestId;
         delete errors[partnerId];
         try {
             const response = await this.rpc("/helpdesk_contract_lookup/partner_tickets", {
                 partner_id: partnerId,
             });
-            results[partnerId] = response;
+            if (loading[partnerId] === requestId) {
+                results[partnerId] = response;
+            }
         } catch (error) {
-            errors[partnerId] = error.message || "Unexpected error loading tickets.";
+            if (loading[partnerId] === requestId) {
+                errors[partnerId] = error.message || "Unexpected error loading tickets.";
+            }
         } finally {
-            loading[partnerId] = false;
+            if (loading[partnerId] === requestId) {
+                loading[partnerId] = false;
+            }
         }
     }
 
     reloadPartnerTickets(partnerId) {
         delete this.state.ticketsByPartner[partnerId];
+        delete this.state.loadingTicketsByPartner[partnerId];
+        delete this.state.ticketErrorsByPartner[partnerId];
         if (this.state.historyTabByPartner[partnerId] === "tickets") {
             return this.loadPartnerTickets(partnerId);
         }
