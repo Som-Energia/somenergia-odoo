@@ -14,7 +14,7 @@ Make this repository and the external addon repositories available through
     python src/core/odoo-bin -c "$ODOO_CONFIG" -d "$ODOO_DATABASE" \
       -i somit_helpdesk_all --stop-after-init
 
-The dependencies include the selected 29 external addons, plus:
+The dependencies include the selected 26 external addons, plus:
 
 * ``somenergia_mail_compat`` for the missing mail APIs and ``auto_comment``.
 * ``somenergia_base_rest_compat`` for dynamic REST routing cache invalidation.
@@ -23,6 +23,12 @@ The intentionally excluded addons are ``helpdesk_dynamic_custom_fields``,
 ``helpdesk_ticket_to_lead_outbound`` and ``helpdesk_ticket_track_fetchmail_fix``.
 The latter addresses a defect absent from the deployed ``helpdesk_mgmt``.
 The bridges are maintained here rather than in third-party repositories.
+
+To avoid depending on ``contract``, the following addons are also excluded:
+
+* ``helpdesk_ticket_contract_contract``.
+* ``helpdesk_ticket_api``.
+* ``helpdesk_ticket_massive_creation``.
 
 Relocation and upgrades
 ------------------------
