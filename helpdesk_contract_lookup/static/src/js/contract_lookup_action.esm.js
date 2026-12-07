@@ -30,6 +30,7 @@ class ContractLookupAction extends Component {
             linkedContractNumber: null,
             phonecallsByPartner: {},
             loadingPhonecallsByPartner: {},
+            selectedContractByPartner: {},
             historyTabByPartner: {},
             ticketsByPartner: {},
             loadingTicketsByPartner: {},
@@ -74,6 +75,7 @@ class ContractLookupAction extends Component {
         this.state.activeTabByContract = {};
         this.state.phonecallsByPartner = {};
         this.state.loadingPhonecallsByPartner = {};
+        this.state.selectedContractByPartner = {};
         this.state.historyTabByPartner = {};
         this.state.ticketsByPartner = {};
         this.state.loadingTicketsByPartner = {};
@@ -114,9 +116,9 @@ class ContractLookupAction extends Component {
         });
     }
 
-    async linkPartnerToCall(partnerId, partnerName, partnerVat, contractName, partnerEmail, partnerPhone) {
+    async linkPartnerToCall(partnerId, partnerName, partnerVat, contractName, partnerEmail, partnerPhone, contractId = null) {
         try {
-            await this.rpc("/helpdesk_contract_lookup/link_partner_to_call", {
+            const response = await this.rpc("/helpdesk_contract_lookup/link_partner_to_call", {
                 phonecall_id: this.phonecallId,
                 partner_id: partnerId,
                 partner_name: partnerName,
@@ -124,13 +126,17 @@ class ContractLookupAction extends Component {
                 partner_email: partnerEmail,
                 partner_phone: partnerPhone,
                 contract_name: contractName || null,
+                ...(contractId !== null ? { contract_id: contractId } : {}),
             });
             this.reloadPartnerTickets(partnerId);
+            const linkedPartnerId = response.partner_id || partnerId;
+            const linkedPartnerName = response.partner_name || partnerName;
+            if (linkedPartnerId !== partnerId) this.reloadPartnerTickets(linkedPartnerId);
             const label = contractName
-                ? `Partner "${partnerName}" / Contract "${contractName}" linked to call.`
+                ? `Partner "${linkedPartnerName}" / Contract "${contractName}" linked to call.`
                 : `Partner "${partnerName}" linked to call.`;
             this.notification.add(label, { type: "success" });
-            this.state.linkedPartnerId = partnerId;
+            this.state.linkedPartnerId = linkedPartnerId;
             this.state.linkedContractNumber = contractName || null;
             this._reloadAllPhonecalls();
             return true;
@@ -143,12 +149,13 @@ class ContractLookupAction extends Component {
 
     _reloadAllPhonecalls() {
         const partners = (this.state.result && this.state.result.partners) || [];
+        const pending = [];
         for (const partner of partners) {
             const pid = partner.id;
             if (!pid) continue;
-            delete this.state.phonecallsByPartner[pid];
-            this.loadPartnerPhonecalls(pid);
+            pending.push(this.reloadPartnerPhonecalls(pid));
         }
+        return Promise.all(pending);
     }
 
     async linkPartnerToCallAndOpen(partnerId, partnerName, partnerVat, contractName, partnerEmail, partnerPhone) {
@@ -158,6 +165,25 @@ class ContractLookupAction extends Component {
         if (linked) {
             this.openPhonecall(partnerId);
         }
+    }
+
+    async linkContractToCall(partner, contract, open = false) {
+        this.selectContract(partner.id, contract);
+        const linked = await this.linkPartnerToCall(
+            partner.id, partner.name, partner.vat, contract.number,
+            partner.email, partner.primary_phone, contract.contract_id
+        );
+        if (linked && open) this.openPhonecall(partner.id);
+        return linked;
+    }
+
+    registerContractCall(partner, contract) {
+        this.selectContract(partner.id, contract);
+        return this.registerIncomingCall(
+            partner.id, partner.name, partner.vat,
+            (this.callInfo && this.callInfo.phone) || partner.primary_phone,
+            partner.email, contract.contract_id
+        );
     }
 
     async openPartnerInOdoo(partnerId, partnerName, partnerVat, partnerEmail, partnerPhone) {
@@ -179,8 +205,7 @@ class ContractLookupAction extends Component {
                 },
                 {
                     onClose: () => {
-                        delete this.state.phonecallsByPartner[partnerId];
-                        this.loadPartnerPhonecalls(partnerId);
+                        this.reloadPartnerPhonecalls(partnerId);
                         this.reloadPartnerTickets(partnerId);
                     },
                 }
@@ -191,7 +216,7 @@ class ContractLookupAction extends Component {
         }
     }
 
-    async registerIncomingCall(partnerId, partnerName, partnerVat, partnerPhone, partnerEmail) {
+    async registerIncomingCall(partnerId, partnerName, partnerVat, partnerPhone, partnerEmail, contractId = null) {
         try {
             const response = await this.rpc("/helpdesk_contract_lookup/register_incoming_call", {
                 partner_id: partnerId,
@@ -199,21 +224,22 @@ class ContractLookupAction extends Component {
                 partner_vat: partnerVat,
                 partner_phone: partnerPhone,
                 partner_email: partnerEmail,
+                ...(contractId !== null ? { contract_id: contractId } : {}),
             });
             this.reloadPartnerTickets(partnerId);
+            if (response.partner_id && response.partner_id !== partnerId) {
+                this.reloadPartnerTickets(response.partner_id);
+            }
             this.action.doAction(
                 {
                     type: "ir.actions.act_window",
                     res_model: "crm.phonecall",
                     res_id: response.phonecall_id,
-                    views: [[false, "form"]],
+                    views: [[this.phonecallFormViewId || false, "form"]],
                     target: "new",
                 },
                 {
-                    onClose: () => {
-                        delete this.state.phonecallsByPartner[partnerId];
-                        this.loadPartnerPhonecalls(partnerId);
-                    },
+                    onClose: () => this._reloadAllPhonecalls(),
                 }
             );
         } catch (error) {
@@ -223,7 +249,7 @@ class ContractLookupAction extends Component {
     }
 
     openPhonecall(partnerId = null) {
-        this.action.doAction(
+        return this.action.doAction(
             {
                 type: "ir.actions.act_window",
                 res_model: "crm.phonecall",
@@ -232,10 +258,7 @@ class ContractLookupAction extends Component {
                 target: "new",
             },
             partnerId ? {
-                onClose: () => {
-                    delete this.state.phonecallsByPartner[partnerId];
-                    this.loadPartnerPhonecalls(partnerId);
-                },
+                onClose: () => this._reloadAllPhonecalls(),
             } : {}
         );
     }
@@ -373,29 +396,56 @@ class ContractLookupAction extends Component {
         }, { onClose: () => this.reloadPartnerTickets(partnerId) });
     }
 
+    selectContract(partnerId, contract) {
+        const selected = this.state.selectedContractByPartner[partnerId];
+        if ((selected && selected.contract_id) === (contract && contract.contract_id)) return;
+        if (contract) {
+            this.state.selectedContractByPartner[partnerId] = contract;
+        } else {
+            delete this.state.selectedContractByPartner[partnerId];
+        }
+        return this.reloadPartnerPhonecalls(partnerId);
+    }
+
+    reloadPartnerPhonecalls(partnerId) {
+        delete this.state.phonecallsByPartner[partnerId];
+        delete this.state.loadingPhonecallsByPartner[partnerId];
+        return this.loadPartnerPhonecalls(partnerId);
+    }
+
     async loadPartnerPhonecalls(partnerId) {
         if (!partnerId || typeof partnerId !== "number") return;
+        const results = this.state.phonecallsByPartner;
+        const loading = this.state.loadingPhonecallsByPartner;
+        const contract = this.state.selectedContractByPartner[partnerId];
         // Skip if already loaded or currently loading
         if (
-            this.state.phonecallsByPartner[partnerId] !== undefined ||
-            this.state.loadingPhonecallsByPartner[partnerId]
+            results[partnerId] !== undefined || loading[partnerId]
         ) {
             return;
         }
-        this.state.loadingPhonecallsByPartner[partnerId] = true;
+        const requestId = Symbol();
+        loading[partnerId] = requestId;
         try {
             const response = await this.rpc("/helpdesk_contract_lookup/partner_phonecalls", {
                 partner_id: partnerId,
+                ...(contract ? {
+                    contract_id: contract.contract_id, contract_name: contract.number,
+                } : {}),
             });
-            this.state.phonecallsByPartner[partnerId] = {
-                phonecalls: response.phonecalls || [],
-                odoo_partner_found: response.odoo_partner_found,
-            };
+            if (loading[partnerId] === requestId) {
+                results[partnerId] = {
+                    phonecalls: response.phonecalls || [],
+                    odoo_partner_found: response.odoo_partner_found,
+                };
+            }
         } catch (error) {
-            const message = error.message || "Unexpected error loading phone calls.";
-            this.notification.add(message, { type: "danger" });
+            if (loading[partnerId] === requestId && loading === this.state.loadingPhonecallsByPartner) {
+                const message = error.message || "Unexpected error loading phone calls.";
+                this.notification.add(message, { type: "danger" });
+            }
         } finally {
-            this.state.loadingPhonecallsByPartner[partnerId] = false;
+            if (loading[partnerId] === requestId) loading[partnerId] = false;
         }
     }
 
@@ -409,10 +459,7 @@ class ContractLookupAction extends Component {
                 target: "new",
             },
             {
-                onClose: () => {
-                    delete this.state.phonecallsByPartner[partnerId];
-                    this.loadPartnerPhonecalls(partnerId);
-                },
+                onClose: () => this._reloadAllPhonecalls(),
             }
         );
     }

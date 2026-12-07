@@ -48,6 +48,46 @@ class HelpdeskContractLookupService(models.AbstractModel):
             })
         return partner
 
+    def _get_contract_call_data(self, contract_id):
+        """Resolve the contract and its current holder before assigning a call."""
+        self._check_helpdesk_access()
+        if type(contract_id) is not int or contract_id <= 0:
+            raise ValidationError(_("A positive integer contract_id is required."))
+        client = self._get_erp_client()
+        context = {"active_test": False}
+        contracts = self._execute_kw(
+            client, "giscedata.polissa", "read", [[contract_id]],
+            {"fields": ["name", "titular", "cups"], "context": context},
+        )
+        if not contracts or not contracts[0].get("titular"):
+            raise ValidationError(_("The contract or its holder could not be found."))
+        contract = contracts[0]
+        holders = self._execute_kw(
+            client, "res.partner", "read", [[contract["titular"][0]]],
+            {"fields": ["name", "vat", "www_email", "www_phone", "www_mobile"], "context": context},
+        )
+        if not holders:
+            raise ValidationError(_("The contract holder could not be found."))
+        address = ""
+        if contract.get("cups"):
+            cups = self._execute_kw(
+                client, "giscedata.cups.ps", "read", [[contract["cups"][0]]],
+                {"fields": ["direccio", "id_municipi"], "context": context},
+            )
+            if cups:
+                address = ", ".join(filter(None, [
+                    cups[0].get("direccio"),
+                    (cups[0].get("id_municipi") or [False, ""])[1],
+                ]))
+        return {
+            "partner": holders[0],
+            "contract_values": {
+                "som_contract_erp_id": contract_id,
+                "som_contract_name": contract["name"],
+                "som_contract_address": address or False,
+            },
+        }
+
     def _partner_from_sender_email(self, email):
         """Find address candidates, then require one matching computed www_email."""
         normalized = tools.email_normalize(email or "")
@@ -336,6 +376,19 @@ class HelpdeskContractLookupService(models.AbstractModel):
                 },
             )
 
+        # Reuse result partners and fetch any other contract holders in one batch.
+        holders_by_id = {partner["id"]: partner for partner in partners}
+        holder_ids = {
+            contract["titular"][0] for contract in contracts if contract.get("titular")
+        }
+        missing_holder_ids = sorted(holder_ids - holders_by_id.keys())
+        if missing_holder_ids:
+            holders = self._execute_kw(
+                client, "res.partner", "read", [missing_holder_ids],
+                {"fields": ["www_phone", "www_mobile"], "context": {"active_test": False}},
+            )
+            holders_by_id.update({holder["id"]: holder for holder in holders})
+
         # Bulk fetch CUPS address data
         cups_ids = list({
             contract["cups"][0]
@@ -356,6 +409,7 @@ class HelpdeskContractLookupService(models.AbstractModel):
         partner_contracts = {partner_id: {} for partner_id in partner_ids}
         for contract in contracts:
             contract_number = contract.get("name")
+            holder = holders_by_id.get((contract.get("titular") or [False])[0], {})
             cups = contract.get("cups")
             cups_info = cups_by_id.get(cups[0], {}) if cups else {}
             cups_address_parts = [
@@ -371,6 +425,9 @@ class HelpdeskContractLookupService(models.AbstractModel):
                 "cups": (cups or [False, ""])[1],
                 "cups_address": cups_address,
                 "titular": (contract.get("titular") or [False, ""])[1],
+                "titular_url": self._build_erp_partner_url(contract["titular"][0])
+                if contract.get("titular") else "",
+                "titular_phone": holder.get("www_phone") or holder.get("www_mobile") or "",
                 "tarifa": (contract.get("tarifa") or [False, ""])[1],
                 "iban": (contract.get("bank") or [False, ""])[1],
                 "start_date": contract.get("data_alta") or "",

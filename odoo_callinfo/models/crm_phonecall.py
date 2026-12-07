@@ -53,9 +53,11 @@ class CrmPhonecall(models.Model):
 
     som_contract_erp_id = fields.Integer(
         string="Contract ERP Id",
+        index=True,
     )
     som_contract_name = fields.Char(
         string="Contract name",
+        index=True,
     )
     som_contract_address = fields.Char(
         string="Contract address",
