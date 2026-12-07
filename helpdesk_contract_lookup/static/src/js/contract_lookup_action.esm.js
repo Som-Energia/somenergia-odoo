@@ -34,6 +34,9 @@ class ContractLookupAction extends Component {
             ticketsByPartner: {},
             loadingTicketsByPartner: {},
             ticketErrorsByPartner: {},
+            ticketCountsByPartner: {},
+            loadingTicketCountsByPartner: {},
+            ticketCountErrorsByPartner: {},
         });
         onWillStart(async () => {
             const viewRes = await this.rpc("/helpdesk_contract_lookup/phonecall_form_view_id", {});
@@ -75,15 +78,18 @@ class ContractLookupAction extends Component {
         this.state.ticketsByPartner = {};
         this.state.loadingTicketsByPartner = {};
         this.state.ticketErrorsByPartner = {};
+        this.state.ticketCountsByPartner = {};
+        this.state.loadingTicketCountsByPartner = {};
+        this.state.ticketCountErrorsByPartner = {};
         try {
             const result = await this._rpcSearch();
             this.state.result = result;
-            // Load partner history in the background so both tab counts are available.
+            // Fetch only counts until the user opens a partner's Tickets tab.
             if (result && result.partners) {
                 for (const partner of result.partners) {
                     this.loadPartnerPhonecalls(partner.id);
-                    this.loadPartnerTickets(partner.id);
                 }
+                this.loadPartnerTicketCounts(result.partners.map((partner) => partner.id));
             }
         } catch (error) {
             this.state.error = error.message || "Unexpected search error.";
@@ -277,10 +283,44 @@ class ContractLookupAction extends Component {
         }
     }
 
+    async loadPartnerTicketCounts(partnerIds) {
+        const counts = this.state.ticketCountsByPartner;
+        const loading = this.state.loadingTicketCountsByPartner;
+        const errors = this.state.ticketCountErrorsByPartner;
+        const ids = [...new Set(partnerIds)].filter((id) => counts[id] === undefined && !loading[id]);
+        if (!ids.length) return;
+        const requestId = Symbol();
+        for (const id of ids) {
+            loading[id] = requestId;
+            delete errors[id];
+        }
+        try {
+            const response = await this.rpc("/helpdesk_contract_lookup/partner_ticket_counts", {
+                partner_ids: ids,
+            });
+            for (const id of ids) {
+                if (loading[id] === requestId) counts[id] = response.counts[id];
+            }
+        } catch (error) {
+            for (const id of ids) {
+                if (loading[id] === requestId) {
+                    errors[id] = error.message || "Unexpected error loading ticket counts.";
+                }
+            }
+        } finally {
+            for (const id of ids) {
+                if (loading[id] === requestId) loading[id] = false;
+            }
+        }
+    }
+
     async loadPartnerTickets(partnerId) {
         const results = this.state.ticketsByPartner;
         const loading = this.state.loadingTicketsByPartner;
         const errors = this.state.ticketErrorsByPartner;
+        const counts = this.state.ticketCountsByPartner;
+        const countLoading = this.state.loadingTicketCountsByPartner;
+        const countErrors = this.state.ticketCountErrorsByPartner;
         if (results[partnerId] !== undefined || loading[partnerId]) return;
         // A superseded response must not restore stale results or clear a newer loader.
         const requestId = Symbol();
@@ -292,6 +332,9 @@ class ContractLookupAction extends Component {
             });
             if (loading[partnerId] === requestId) {
                 results[partnerId] = response;
+                counts[partnerId] = { total: response.total, odoo_partner_found: response.odoo_partner_found };
+                countLoading[partnerId] = false;
+                delete countErrors[partnerId];
             }
         } catch (error) {
             if (loading[partnerId] === requestId) {
@@ -308,7 +351,12 @@ class ContractLookupAction extends Component {
         delete this.state.ticketsByPartner[partnerId];
         delete this.state.loadingTicketsByPartner[partnerId];
         delete this.state.ticketErrorsByPartner[partnerId];
-        return this.loadPartnerTickets(partnerId);
+        delete this.state.ticketCountsByPartner[partnerId];
+        delete this.state.loadingTicketCountsByPartner[partnerId];
+        delete this.state.ticketCountErrorsByPartner[partnerId];
+        return this.state.historyTabByPartner[partnerId] === "tickets"
+            ? this.loadPartnerTickets(partnerId)
+            : this.loadPartnerTicketCounts([partnerId]);
     }
 
     formatTicketDate(value) {
