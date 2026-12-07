@@ -133,11 +133,22 @@
                                             </thead>
                                             <tbody>
                                                 <t t-foreach="partner.contracts" t-as="contract" t-key="contract.number">
-                                                    <tr t-att-style="contract_index % 2 !== 0 ? 'background-color: #e8f4fd;' : ''">
+                                                    <tr t-att-style="contract_index % 2 !== 0 ? 'background-color: #e8f4fd;' : ''"
+                                                        t-att-class="(state.selectedContractByPartner[partner.id] || {}).contract_id === contract.contract_id ? 'table-primary' : ''"
+                                                        t-on-click="() => this.selectContract(partner.id, contract)"
+                                                        t-on-focusin="() => this.selectContract(partner.id, contract)">
                                                         <td colspan="4" class="py-1 px-3">
                                                             <div class="d-flex gap-4 small text-muted flex-wrap">
                                                                 <i class="fa fa-bolt me-1"/>
-                                                                <span><strong>Titular:</strong> <t t-esc="contract.titular || '—'"/></span>
+                                                                <span>
+                                                                    <strong>Titular:</strong>
+                                                                    <a t-if="contract.titular_url" t-att-href="contract.titular_url"
+                                                                        target="_blank" rel="noopener noreferrer" class="text-decoration-none">
+                                                                        <t t-esc="contract.titular"/>
+                                                                    </a>
+                                                                    <t t-else=""><t t-esc="contract.titular || '—'"/></t>
+                                                                </span>
+                                                                <span t-if="contract.titular_phone"><strong>Phone:</strong> <t t-esc="contract.titular_phone"/></span>
                                                                 <span><strong>Tarifa:</strong> <t t-esc="contract.tarifa || '—'"/></span>
                                                                 <span><strong>IBAN:</strong> <t t-esc="contract.iban || '—'"/></span>
                                                                 <span><strong>Start:</strong> <t t-esc="contract.start_date || '—'"/></span>
@@ -145,7 +156,12 @@
                                                             </div>
                                                         </td>
                                                     </tr>
-                                                    <tr t-att-style="contract_index % 2 !== 0 ? 'background-color: #e8f4fd;' : ''">
+                                                    <tr t-att-style="contract_index % 2 !== 0 ? 'background-color: #e8f4fd;' : ''"
+                                                        tabindex="0"
+                                                        t-att-aria-selected="(state.selectedContractByPartner[partner.id] || {}).contract_id === contract.contract_id ? 'true' : 'false'"
+                                                        t-att-class="(state.selectedContractByPartner[partner.id] || {}).contract_id === contract.contract_id ? 'table-primary' : ''"
+                                                        t-on-click="() => this.selectContract(partner.id, contract)"
+                                                        t-on-focusin="() => this.selectContract(partner.id, contract)">
                                                          <td>
                                                             <t t-if="contract.contract_url">
                                                                 <a t-att-href="contract.contract_url" target="_blank" class="text-decoration-none">
@@ -168,16 +184,20 @@
                                                                     <button
                                                                         class="btn btn-sm btn-outline-success"
                                                                         title="Linkar trucada"
-                                                                        t-on-click="() => this.linkPartnerToCall(partner.id, partner.name, partner.vat, contract.number, partner.email, partner.primary_phone)">
+                                                                        t-on-click="() => this.linkContractToCall(partner, contract)">
                                                                         <i class="fa fa-link"/> <i class="fa fa-phone"/>
                                                                     </button>
                                                                     <button
                                                                         class="btn btn-sm btn-success"
                                                                         title="Linkar trucada i obrir"
-                                                                        t-on-click="() => this.linkPartnerToCallAndOpen(partner.id, partner.name, partner.vat, contract.number, partner.email, partner.primary_phone)">
+                                                                        t-on-click="() => this.linkContractToCall(partner, contract, true)">
                                                                         <i class="fa fa-link"/> <i class="fa fa-phone"/> <i class="fa fa-external-link"/>
                                                                     </button>
                                                                 </t>
+                                                                <button t-else="" type="button" class="btn btn-sm btn-success"
+                                                                    t-on-click="() => this.registerContractCall(partner, contract)">
+                                                                    <i class="fa fa-phone me-1"/>Register Incoming Call
+                                                                </button>
                                                                 <button
                                                                     class="btn btn-outline-secondary btn-sm"
                                                                     t-on-click="() => this.loadContractDetails(contract.number)"
@@ -191,6 +211,8 @@
                                                         </td>
                                                     </tr>
                                                     <tr t-if="state.expandedContracts[contract.number]"
+                                                        t-on-click="() => this.selectContract(partner.id, contract)"
+                                                        t-on-focusin="() => this.selectContract(partner.id, contract)"
                                                         t-att-style="contract_index % 2 !== 0 ? 'background-color: #e8f4fd;' : ''">
                                                         <td colspan="4" class="p-0">
                                                             <ul class="nav nav-tabs px-2 pt-2 bg-light">
@@ -345,10 +367,21 @@
                                             t-att-aria-selected="state.historyTabByPartner[partner.id] === 'tickets' ? 'true' : 'false'"
                                             t-on-click="() => this.setHistoryTab(partner.id, 'tickets')">
                                             Tickets
-                                            <span t-if="state.ticketsByPartner[partner.id]" class="badge bg-secondary ms-1">
-                                                <t t-esc="state.ticketsByPartner[partner.id].total"/>
+                                            <i t-if="state.loadingTicketCountsByPartner[partner.id]"
+                                                class="fa fa-spinner fa-spin ms-1" role="status" aria-label="Loading ticket count"/>
+                                            <span t-elif="state.ticketCountsByPartner[partner.id]" class="badge bg-secondary ms-1">
+                                                <t t-esc="state.ticketCountsByPartner[partner.id].total"/>
                                             </span>
+                                            <i t-elif="state.ticketCountErrorsByPartner[partner.id]"
+                                                class="fa fa-exclamation-circle text-warning ms-1"
+                                                title="Ticket count unavailable. Open Tickets to retry."/>
                                         </button>
+                                    </div>
+                                    <div t-if="state.historyTabByPartner[partner.id] !== 'tickets' and state.selectedContractByPartner[partner.id]"
+                                        class="d-flex align-items-center gap-2 mb-2 small" aria-live="polite">
+                                        <span>Contract: <strong t-esc="state.selectedContractByPartner[partner.id].number"/></span>
+                                        <button type="button" class="btn btn-link btn-sm p-0"
+                                            t-on-click="() => this.selectContract(partner.id, null)">All partner calls</button>
                                     </div>
                                     <t t-if="state.historyTabByPartner[partner.id] !== 'tickets'">
                                     <div class="d-flex align-items-center gap-2 mb-2">
@@ -370,7 +403,7 @@
                                     </t>
 
                                     <!-- Partner not found in Odoo -->
-                                    <t t-elif="state.phonecallsByPartner[partner.id] and !state.phonecallsByPartner[partner.id].odoo_partner_found">
+                                    <t t-elif="state.phonecallsByPartner[partner.id] and !state.phonecallsByPartner[partner.id].odoo_partner_found and !state.selectedContractByPartner[partner.id]">
                                         <div class="text-muted small fst-italic">
                                             No Odoo partner found — use "Open in Odoo" first.
                                         </div>
@@ -436,15 +469,8 @@
                                                 No Odoo partner found.
                                             </div>
                                             <t t-else="">
-                                                <button type="button" class="btn btn-sm btn-outline-primary mb-2"
-                                                    t-on-click="() => this.openPartnerTickets(partner.id)">
-                                                    <i class="fa fa-list me-1"/>View all tickets
-                                                </button>
                                                 <div t-if="!history.total" class="text-muted small fst-italic">No tickets found.</div>
                                                 <div t-else="" style="max-height: 320px; overflow-y: auto;">
-                                                    <div t-if="history.total > history.tickets.length" class="text-muted small mb-2">
-                                                        Showing <t t-esc="history.tickets.length"/> of <t t-esc="history.total"/> tickets.
-                                                    </div>
                                                     <div t-foreach="history.tickets" t-as="ticket" t-key="ticket.id" class="border-bottom pb-2 mb-2">
                                                         <div class="d-flex align-items-center justify-content-between gap-1">
                                                             <span class="badge bg-secondary"><t t-esc="ticket.stage"/></span>
