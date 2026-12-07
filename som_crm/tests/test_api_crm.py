@@ -72,6 +72,22 @@ class TestCRMLeadAPIHttp(HttpCase):
             })
         cls.sales_team.user_id = cls.sales_user
 
+        cls.sales_member = cls.env['res.users'].create({
+            'name': 'Sales Member',
+            'login': 'api_sales_member',
+            'email': 'api_member@test.com',
+            'groups_id': [
+                (6, 0, [cls.env.ref('sales_team.group_sale_salesman_all_leads').id])
+            ],
+        })
+        cls.sales_member.action_create_employee()
+        cls.sales_team.write({
+            'crm_team_member_ids': [
+                (5, 0, 0),
+                (0, 0, {'user_id': cls.sales_member.id}),
+            ],
+        })
+
         # UTM Webform Medium
         cls.webform_medium = cls.env.ref(
             'som_crm.som_medium_webform', raise_if_not_found=False
@@ -136,7 +152,7 @@ class TestCRMLeadAPIHttp(HttpCase):
         self.assertEqual(created_lead_id.email_from, "test@example.com")
         self.assertEqual(created_lead_id.stage_id, self.stage_lead1)
         self.assertEqual(created_lead_id.som_channel, self.webform_medium)
-        self.assertNotEqual(created_lead_id.user_id, self.sales_user)
+        self.assertEqual(created_lead_id.user_id, self.sales_member)
         self.assertEqual(len(created_lead_id.activity_ids), 1)
 
         # utm
@@ -188,7 +204,7 @@ class TestCRMLeadAPIHttp(HttpCase):
         self.assertEqual(created_lead_id.email_from, "test@example.com")
         self.assertEqual(created_lead_id.stage_id, self.stage_lead2)
         self.assertEqual(created_lead_id.som_channel, self.webform_simulation_medium)
-        self.assertNotEqual(created_lead_id.user_id, self.sales_user)
+        self.assertEqual(created_lead_id.user_id, self.sales_member)
         self.assertEqual(len(created_lead_id.activity_ids), 1)
         # utm
         self.assertEqual(created_lead_id.campaign_id.name, 'uneixte')

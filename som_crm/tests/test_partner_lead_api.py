@@ -282,6 +282,30 @@ class TestCollaboratorIntake(CollaboratorIntakeFixture, TransactionCase):
         self.assertFalse(duplicate.id_external_lead)
         self.assertFalse(duplicate.som_intake_fingerprint)
 
+    def test_upcoming_activity_does_not_inherit_crm_team_default(self):
+        lead, _ = self._receive()
+        lead = lead.with_context(
+            default_team_id=self.team.id,
+            default_summary='Upcoming activity regression',
+        )
+        activity_model = type(self.env['mail.activity'])
+        original_create = activity_model.create
+
+        def create_activity(activities, vals):
+            self.assertNotIn('default_team_id', activities.env.context)
+            self.assertEqual(
+                activities.env.context['default_summary'],
+                'Upcoming activity regression',
+            )
+            return original_create(activities, vals)
+
+        with patch.object(activity_model, 'create', autospec=True, side_effect=create_activity):
+            activity = lead.create_upcomming_activity(force_today=True)
+        self.assertEqual(activity.res_id, lead.id)
+        self.assertEqual(activity.user_id, self.salesperson)
+        self.assertEqual(activity.summary, 'Upcoming activity regression')
+        self.assertEqual(lead.env.context['default_team_id'], self.team.id)
+
     def test_normal_web_creation_does_not_require_external_id(self):
         lead = self.env['crm.lead'].create({'name': 'Manual or web opportunity', 'user_id': False})
         self.assertFalse(lead.id_external_lead)
