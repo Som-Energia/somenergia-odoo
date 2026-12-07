@@ -48,6 +48,46 @@ class HelpdeskContractLookupService(models.AbstractModel):
             })
         return partner
 
+    def _get_contract_call_data(self, contract_id):
+        """Resolve the contract and its current holder before assigning a call."""
+        self._check_helpdesk_access()
+        if type(contract_id) is not int or contract_id <= 0:
+            raise ValidationError(_("A positive integer contract_id is required."))
+        client = self._get_erp_client()
+        context = {"active_test": False}
+        contracts = self._execute_kw(
+            client, "giscedata.polissa", "read", [[contract_id]],
+            {"fields": ["name", "titular", "cups"], "context": context},
+        )
+        if not contracts or not contracts[0].get("titular"):
+            raise ValidationError(_("The contract or its holder could not be found."))
+        contract = contracts[0]
+        holders = self._execute_kw(
+            client, "res.partner", "read", [[contract["titular"][0]]],
+            {"fields": ["name", "vat", "www_email", "www_phone", "www_mobile"], "context": context},
+        )
+        if not holders:
+            raise ValidationError(_("The contract holder could not be found."))
+        address = ""
+        if contract.get("cups"):
+            cups = self._execute_kw(
+                client, "giscedata.cups.ps", "read", [[contract["cups"][0]]],
+                {"fields": ["direccio", "id_municipi"], "context": context},
+            )
+            if cups:
+                address = ", ".join(filter(None, [
+                    cups[0].get("direccio"),
+                    (cups[0].get("id_municipi") or [False, ""])[1],
+                ]))
+        return {
+            "partner": holders[0],
+            "contract_values": {
+                "som_contract_erp_id": contract_id,
+                "som_contract_name": contract["name"],
+                "som_contract_address": address or False,
+            },
+        }
+
     def _partner_from_sender_email(self, email):
         """Find address candidates, then require one matching computed www_email."""
         normalized = tools.email_normalize(email or "")

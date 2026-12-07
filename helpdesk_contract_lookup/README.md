@@ -32,6 +32,31 @@ This behavior uses the existing ERP connection settings and applies only during
 the ERP or change the ticket contact, including tickets initially left unlinked.
 Standard Odoo routing through `References` and `In-Reply-To` is unchanged.
 
+## Contract phone calls
+
+Click a contract row or focus it with the keyboard to filter the right-hand
+**Phone calls** panel by that contract. Hovering does not change the selection.
+The selected row and contract number identify the active filter; **All partner
+calls** restores the contact's history. The **Tickets** tab remains partner-scoped.
+
+Linking or registering a call from a contract always assigns its current ERP
+holder (`titular`), even when the result card belongs to a payer, member or
+administrator. The server resolves the holder and contract directly from the
+ERP before writing; failure leaves the existing call unchanged.
+Existing local contacts, including archived ones, are reused without updating
+or reactivating them.
+
+Contract actions store the ERP contract ID, number and supply address together.
+A partner-only link clears all three contract fields. Contract history also
+includes older calls that stored only the contract number, regardless of which
+contact was assigned.
+
+**Register Incoming Call** is available at both contact and contract level.
+Both open the dedicated lookup call form. Contract registration preassigns the
+holder and contract while keeping the calling phone separate from the holder's
+contact phone. Closing a call dialog refreshes the displayed call histories
+without clearing their contract selections.
+
 ## Partner tickets
 
 The right-hand history panel has **Phone calls** and **Tickets** tabs.

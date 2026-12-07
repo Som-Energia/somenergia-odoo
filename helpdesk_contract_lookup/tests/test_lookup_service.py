@@ -226,6 +226,50 @@ class TestLookupService(TransactionCase):
                 self.assertEqual(partner["email"], "lookup@example.com")
                 self.assertEqual(partner["primary_phone"], expected)
 
+    def test_call_contract_data_resolves_holder_and_supply_address(self):
+        contracts = self.erp_model("giscedata.polissa", records=[{
+            "id": 5, "name": "C005", "titular": [43, "Holder"], "cups": [8, "ES123"],
+        }])
+        holder = {"id": 43, "name": "Holder", "www_email": "holder@example.com"}
+        partners = self.erp_model("res.partner", records=[holder])
+        self.erp_model("giscedata.cups.ps", records=[{
+            "id": 8, "direccio": "Supply Street", "id_municipi": [1, "Girona"],
+        }])
+        result = self.service._get_contract_call_data(5)
+        self.assertEqual(result, {
+            "partner": holder,
+            "contract_values": {
+                "som_contract_erp_id": 5, "som_contract_name": "C005",
+                "som_contract_address": "Supply Street, Girona",
+            },
+        })
+        self.assertEqual(contracts.read.call_args.args[0], [5])
+        self.assertEqual(partners.read.call_args.args[0], [43])
+        self.assertEqual(partners.read.call_args.kwargs["context"], {"active_test": False})
+
+    def test_call_contract_data_validates_before_connecting(self):
+        with patch.object(type(self.service), "_get_erp_client") as connect:
+            for value in (None, False, True, 0, -1, "5", [], {}):
+                with self.subTest(value=value), self.assertRaises(ValidationError):
+                    self.service._get_contract_call_data(value)
+            for user in (self.other, self.portal):
+                with self.assertRaises(AccessError):
+                    self.service.with_user(user)._get_contract_call_data(5)
+            connect.assert_not_called()
+
+    def test_call_contract_data_rejects_missing_contract_or_holder(self):
+        contracts = self.erp_model("giscedata.polissa")
+        for records in ([], [{"id": 5, "name": "C005", "titular": False}]):
+            contracts.read.return_value = records
+            with self.assertRaises(ValidationError):
+                self.service._get_contract_call_data(5)
+        contracts.read.return_value = [{"id": 5, "name": "C005", "titular": [43, "Holder"]}]
+        partners = self.erp_model("res.partner")
+        with self.assertRaises(ValidationError):
+            self.service._get_contract_call_data(5)
+        partners.read.return_value = [{"id": 43, "name": "Holder"}]
+        self.assertFalse(self.service._get_contract_call_data(5)["contract_values"]["som_contract_address"])
+
     def test_contract_details_validate_input_and_handle_missing_contracts(self):
         self.assertEqual(self.service.contract_details(), {"status": "ok", "contracts": {}})
         with self.assertRaises(ValidationError):

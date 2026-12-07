@@ -79,6 +79,35 @@ class HelpdeskContractLookupController(http.Controller):
         )
         return {"view_id": view.id if view else False}
 
+    def _call_partner_values(
+        self, partner_id, partner_name, partner_vat, partner_email, partner_phone,
+        contract_id=None, contract_name=None,
+    ):
+        contract_values = {
+            "som_contract_erp_id": False,
+            "som_contract_name": contract_name or False,
+            "som_contract_address": False,
+        }
+        if contract_id is not None:
+            data = request.env["helpdesk.contract.lookup.service"]._get_contract_call_data(contract_id)
+            holder = data["partner"]
+            partner_id, partner_name, partner_vat = holder["id"], holder.get("name"), holder.get("vat")
+            partner_email = holder.get("www_email")
+            partner_phone = holder.get("www_phone") or holder.get("www_mobile")
+            contract_values = data["contract_values"]
+        if not partner_id:
+            raise ValidationError("partner_id is required.")
+        partner = self._get_or_create_odoo_partner(
+            partner_id, partner_name, partner_vat, partner_email, partner_phone
+        )
+        return {
+            **contract_values,
+            "partner_id": partner.id,
+            "som_caller_erp_id": partner_id,
+            "som_caller_name": partner_name or False,
+            "som_caller_vat": partner_vat or False,
+        }
+
     @http.route(
         "/helpdesk_contract_lookup/link_partner_to_call",
         type="json",
@@ -88,26 +117,24 @@ class HelpdeskContractLookupController(http.Controller):
     )
     def link_partner_to_call(
             self, phonecall_id=None, partner_id=None, partner_name=None, partner_vat=None,
-            contract_name=None, partner_email=None, partner_phone=None):
+            contract_name=None, partner_email=None, partner_phone=None, contract_id=None):
         self._check_access()
-        if not phonecall_id or not partner_id:
+        if not phonecall_id or (not partner_id and contract_id is None):
             raise ValidationError("phonecall_id and partner_id are required.")
         phonecall = request.env["crm.phonecall"].sudo().browse(phonecall_id)
         if not phonecall.exists():
             raise ValidationError("Phone call record not found.")
 
-        odoo_partner = self._get_or_create_odoo_partner(
-            partner_id, partner_name, partner_vat, partner_email, partner_phone
+        values = self._call_partner_values(
+            partner_id, partner_name, partner_vat, partner_email, partner_phone,
+            contract_id, contract_name,
         )
-
-        phonecall.write({
-            "som_caller_erp_id": partner_id,
-            "som_caller_name": partner_name or False,
-            "som_caller_vat": partner_vat or False,
-            "partner_id": odoo_partner.id if odoo_partner else False,
-            "som_contract_name": contract_name or False,
-        })
-        return {"status": "ok"}
+        phonecall.write(values)
+        result = {"status": "ok"}
+        if contract_id is not None:
+            result["partner_id"] = values["som_caller_erp_id"]
+            result["partner_name"] = values["som_caller_name"]
+        return result
 
     @http.route(
         "/helpdesk_contract_lookup/open_partner_in_odoo",
@@ -139,33 +166,30 @@ class HelpdeskContractLookupController(http.Controller):
         csrf=False,
     )
     def register_incoming_call(
-        self, partner_id=None, partner_name=None, partner_vat=None, partner_phone=None, partner_email=None
+        self, partner_id=None, partner_name=None, partner_vat=None, partner_phone=None, partner_email=None,
+        contract_id=None,
     ):
         self._check_access()
-        if not partner_id:
+        if not partner_id and contract_id is None:
             raise ValidationError("partner_id is required.")
 
-        odoo_partner = self._get_or_create_odoo_partner(
-            partner_id, partner_name, partner_vat, partner_email, partner_phone
+        values = self._call_partner_values(
+            partner_id, partner_name, partner_vat, partner_email, partner_phone, contract_id,
         )
-        if not odoo_partner:
-            raise UserError("Could not resolve Odoo partner.")
-
-        display_name = partner_phone or partner_name or partner_id
-        phonecall = request.env["crm.phonecall"].sudo().create({
+        display_name = partner_phone or values["som_caller_name"] or values["som_caller_erp_id"]
+        values.update({
             "name": "Incoming call %s" % display_name,
-            "partner_id": odoo_partner.id,
             "som_phone": partner_phone or False,
             "partner_phone": partner_phone or False,
-            "som_caller_erp_id": partner_id,
-            "som_caller_name": partner_name or False,
-            "som_caller_vat": partner_vat or False,
             "user_id": request.env.user.id,
             "direction": "in",
             "state": "open",
         })
-
-        return {"status": "ok", "phonecall_id": phonecall.id}
+        phonecall = request.env["crm.phonecall"].sudo().create(values)
+        result = {"status": "ok", "phonecall_id": phonecall.id}
+        if contract_id is not None:
+            result["partner_id"] = values["som_caller_erp_id"]
+        return result
 
     @http.route(
         "/helpdesk_contract_lookup/partner_ticket_counts",
@@ -245,7 +269,7 @@ class HelpdeskContractLookupController(http.Controller):
         methods=["POST"],
         csrf=False,
     )
-    def partner_phonecalls(self, partner_id=None):
+    def partner_phonecalls(self, partner_id=None, contract_id=None, contract_name=None):
         self._check_access()
         if not partner_id:
             raise ValidationError("partner_id is required.")
@@ -255,11 +279,24 @@ class HelpdeskContractLookupController(http.Controller):
         odoo_partner = partner_model.sudo().with_context(active_test=False).search(
             [("som_erp_id", "=", partner_id)], limit=1
         )
-        if not odoo_partner:
+        if contract_id is not None:
+            if type(contract_id) is not int or contract_id <= 0:
+                raise ValidationError("A positive integer contract_id is required.")
+            if not isinstance(contract_name, str) or not contract_name.strip():
+                raise ValidationError("A contract_name is required for contract history.")
+            # Include older lookup calls that only stored the contract number.
+            domain = [
+                "|", ("som_contract_erp_id", "=", contract_id),
+                "&", ("som_contract_erp_id", "=", False),
+                ("som_contract_name", "=", contract_name),
+            ]
+        elif not odoo_partner:
             return {"phonecalls": [], "odoo_partner_found": False}
+        else:
+            domain = [("partner_id", "=", odoo_partner.id)]
 
         calls = request.env["crm.phonecall"].sudo().search(
-            [("partner_id", "=", odoo_partner.id)],
+            domain,
             order="date desc",
         )
 
@@ -295,4 +332,4 @@ class HelpdeskContractLookupController(http.Controller):
                 "contract_name": call.som_contract_name or "",
             })
 
-        return {"phonecalls": result, "odoo_partner_found": True}
+        return {"phonecalls": result, "odoo_partner_found": bool(odoo_partner)}

@@ -134,6 +134,150 @@ class TestLookupHttp(HttpCase):
         self.assertEqual(self.call.som_contract_name, "C005")
         self.assertEqual(self.call.som_caller_name, self.partner.name)
 
+    def contract_erp_client(self):
+        client = MagicMock()
+        models = {name: MagicMock() for name in (
+            "giscedata.polissa", "res.partner", "giscedata.cups.ps",
+        )}
+        client.model.side_effect = models.__getitem__
+        models["giscedata.polissa"].read.return_value = [{
+            "id": 5, "name": "C005", "titular": [987654322, "Contract holder"], "cups": [8, "ES123"],
+        }]
+        models["res.partner"].read.return_value = [{
+            "id": 987654322, "name": "Contract holder", "vat": False,
+            "www_email": "holder@example.com", "www_phone": False, "www_mobile": "600000001",
+        }]
+        models["giscedata.cups.ps"].read.return_value = [{
+            "id": 8, "direccio": "Supply Street", "id_municipi": [1, "Girona"],
+        }]
+        return client
+
+    def test_contract_link_and_registration_use_erp_holder_not_card_partner(self):
+        self.login_agent()
+        self.call.write({"som_phone": "900000009", "partner_phone": "900000009"})
+        service = type(self.env["helpdesk.contract.lookup.service"])
+        with patch.object(service, "_get_erp_client", return_value=self.contract_erp_client()):
+            linked = self.rpc(
+                "link_partner_to_call", phonecall_id=self.call.id, contract_id=5,
+                partner_id=self.partner.som_erp_id, partner_name="Incorrect card",
+                partner_email="card@example.com", contract_name="Incorrect number",
+            )["result"]
+            registered = self.rpc(
+                "register_incoming_call", contract_id=5, partner_id=self.partner.som_erp_id,
+                partner_name="Incorrect card", partner_phone="900000009",
+            )["result"]
+        self.assertEqual(linked["partner_id"], 987654322)
+        self.assertEqual(registered["partner_id"], 987654322)
+        holder = self.env["res.partner"].search([("som_erp_id", "=", 987654322)])
+        self.assertEqual(len(holder), 1)
+        self.assertEqual((holder.name, holder.email, holder.phone), (
+            "Contract holder", "holder@example.com", "600000001",
+        ))
+        self.call.invalidate_recordset()
+        for call in self.call | self.env["crm.phonecall"].browse(registered["phonecall_id"]):
+            self.assertEqual(call.partner_id, holder)
+            self.assertEqual(call.som_caller_erp_id, 987654322)
+            self.assertEqual(call.som_caller_name, "Contract holder")
+            self.assertEqual((call.som_contract_erp_id, call.som_contract_name, call.som_contract_address), (
+                5, "C005", "Supply Street, Girona",
+            ))
+            self.assertEqual((call.som_phone, call.partner_phone), ("900000009", "900000009"))
+
+    def test_contract_link_reuses_archived_holder_without_updating_contact(self):
+        holder = self.env["res.partner"].create({
+            "name": "Original holder", "som_erp_id": 987654322,
+            "email": "original@example.com", "active": False,
+        })
+        self.login_agent()
+        service = type(self.env["helpdesk.contract.lookup.service"])
+        with patch.object(service, "_get_erp_client", return_value=self.contract_erp_client()):
+            result = self.rpc("link_partner_to_call", phonecall_id=self.call.id, contract_id=5)
+        self.assertEqual(result["result"]["status"], "ok")
+        self.call.invalidate_recordset()
+        self.assertEqual(self.call.partner_id, holder)
+        self.assertFalse(holder.active)
+        self.assertEqual((holder.name, holder.email), ("Original holder", "original@example.com"))
+
+    def test_partner_only_link_clears_all_previous_contract_fields(self):
+        self.call.write({
+            "som_contract_erp_id": 5, "som_contract_name": "C005",
+            "som_contract_address": "Old supply address",
+        })
+        self.login_agent()
+        result = self.rpc(
+            "link_partner_to_call", phonecall_id=self.call.id, partner_id=self.partner.som_erp_id,
+        )
+        self.assertEqual(result["result"]["status"], "ok")
+        self.call.invalidate_recordset()
+        self.assertFalse(self.call.som_contract_erp_id)
+        self.assertFalse(self.call.som_contract_name)
+        self.assertFalse(self.call.som_contract_address)
+
+    def test_contract_history_crosses_card_partners_and_includes_number_only_calls(self):
+        calls = self.env["crm.phonecall"]
+        matching = calls.create([
+            {"name": "Holder call", "som_contract_erp_id": 5, "som_contract_name": "C005"},
+            {"name": "Legacy call", "partner_id": self.partner.id, "som_contract_name": "C005"},
+        ])
+        calls.create([
+            {"name": "Other contract", "partner_id": self.partner.id, "som_contract_erp_id": 6,
+             "som_contract_name": "C006"},
+            {"name": "Conflicting ID", "som_contract_erp_id": 6, "som_contract_name": "C005"},
+        ])
+        self.login_agent()
+        for partner_id in (self.partner.som_erp_id, 987654399):
+            result = self.rpc(
+                "partner_phonecalls", partner_id=partner_id, contract_id=5, contract_name="C005",
+            )["result"]
+            self.assertEqual(result["odoo_partner_found"], partner_id == self.partner.som_erp_id)
+            self.assertEqual({call["id"] for call in result["phonecalls"]}, set(matching.ids))
+        general = self.rpc("partner_phonecalls", partner_id=self.partner.som_erp_id)["result"]
+        self.assertIn(matching[1].id, [call["id"] for call in general["phonecalls"]])
+        self.assertNotIn(matching[0].id, [call["id"] for call in general["phonecalls"]])
+
+    def test_invalid_contract_assignment_does_not_change_or_create_calls(self):
+        self.login_agent()
+        service = type(self.env["helpdesk.contract.lookup.service"])
+        count = self.env["crm.phonecall"].search_count([])
+        with patch.object(service, "_get_erp_client", return_value=self.contract_erp_client()) as connect:
+            for endpoint in ("link_partner_to_call", "register_incoming_call", "partner_phonecalls"):
+                for value in (True, False, 0, -1, "5", [5], {}):
+                    params = {"partner_id": self.partner.som_erp_id, "contract_id": value}
+                    if endpoint == "link_partner_to_call":
+                        params["phonecall_id"] = self.call.id
+                    result = self.rpc(endpoint, **params)
+                    self.assertEqual(result["error"]["data"]["name"], "odoo.exceptions.ValidationError")
+            for value in (None, False, "", [], {}):
+                result = self.rpc(
+                    "partner_phonecalls", partner_id=self.partner.som_erp_id,
+                    contract_id=5, contract_name=value,
+                )
+                self.assertEqual(result["error"]["data"]["name"], "odoo.exceptions.ValidationError")
+            connect.assert_not_called()
+        self.assertEqual(self.env["crm.phonecall"].search_count([]), count)
+        self.call.invalidate_recordset()
+        self.assertFalse(self.call.partner_id)
+
+    def test_missing_erp_contract_does_not_change_or_create_calls(self):
+        self.login_agent()
+        client = self.contract_erp_client()
+        client.model("giscedata.polissa").read.return_value = []
+        service = type(self.env["helpdesk.contract.lookup.service"])
+        count = self.env["crm.phonecall"].search_count([])
+        self.call.write({"som_contract_name": "Original contract", "partner_id": self.partner.id})
+        with patch.object(service, "_get_erp_client", return_value=client):
+            for endpoint in ("link_partner_to_call", "register_incoming_call"):
+                params = {"contract_id": 5}
+                if endpoint == "link_partner_to_call":
+                    params["phonecall_id"] = self.call.id
+                result = self.rpc(endpoint, **params)
+                self.assertEqual(result["error"]["data"]["name"], "odoo.exceptions.ValidationError")
+        self.call.invalidate_recordset()
+        self.assertEqual(self.call.som_contract_name, "Original contract")
+        self.assertEqual(self.call.partner_id, self.partner)
+        self.assertEqual(self.env["crm.phonecall"].search_count([]), count)
+        self.assertFalse(self.env["res.partner"].search([("som_erp_id", "=", 987654322)]))
+
     def test_open_partner_creates_once_and_registers_incoming_call(self):
         self.login_agent()
         params = {"partner_id": 987654322, "partner_name": "New lookup partner", "partner_vat": False}

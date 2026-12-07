@@ -26,6 +26,7 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
                 historyTabByPartner: {}, ticketsByPartner: {},
                 loadingTicketsByPartner: {}, ticketErrorsByPartner: {},
                 ticketCountsByPartner: {}, loadingTicketCountsByPartner: {}, ticketCountErrorsByPartner: {},
+                selectedContractByPartner: {}, phonecallsByPartner: {}, loadingPhonecallsByPartner: {},
             },
             rpc: async (route) => {
                 if (route === "/helpdesk_contract_lookup/partner_ticket_counts") {
@@ -100,6 +101,118 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         await lookup.setHistoryTab(42, "tickets");
         await lookup.setHistoryTab(42, "tickets");
         assert.strictEqual(rowRequests, 1, "Rows load only on selection and remain cached");
+    });
+
+    QUnit.test("contract selection filters calls and clearing restores partner history", async (assert) => {
+        const requests = [];
+        const contract = { contract_id: 5, number: "C005" };
+        const tickets = { tickets: [{ id: 8 }], total: 1 };
+        lookup.state.ticketsByPartner[42] = tickets;
+        lookup.rpc = async (route, params) => {
+            assert.strictEqual(route, "/helpdesk_contract_lookup/partner_phonecalls");
+            requests.push(params);
+            return { phonecalls: [{ id: params.contract_id || 1 }], odoo_partner_found: true };
+        };
+        await lookup.selectContract(42, contract);
+        assert.strictEqual(lookup.state.selectedContractByPartner[42], contract);
+        assert.deepEqual(lookup.state.phonecallsByPartner[42].phonecalls, [{ id: 5 }]);
+        await lookup.selectContract(42, contract);
+        assert.strictEqual(requests.length, 1, "Focus and click on the same contract do not reload");
+        await lookup.selectContract(42, null);
+        assert.strictEqual(lookup.state.selectedContractByPartner[42], undefined);
+        assert.deepEqual(requests, [
+            { partner_id: 42, contract_id: 5, contract_name: "C005" }, { partner_id: 42 },
+        ]);
+        assert.strictEqual(lookup.state.ticketsByPartner[42], tickets, "Contract focus does not change Tickets");
+    });
+
+    for (const fails of [false, true]) {
+        QUnit.test(`previous contract ${fails ? "error" : "result"} cannot replace focused history`, async (assert) => {
+            const stale = makeDeferred();
+            lookup.rpc = (route, params) => params.contract_id === 5 ? stale
+                : Promise.resolve({ phonecalls: [{ id: 6 }], odoo_partner_found: true });
+            const previous = lookup.selectContract(42, { contract_id: 5, number: "C005" });
+            await lookup.selectContract(42, { contract_id: 6, number: "C006" });
+            if (fails) stale.reject(new Error("Obsolete history"));
+            else stale.resolve({ phonecalls: [{ id: 5 }], odoo_partner_found: true });
+            await previous;
+            assert.deepEqual(lookup.state.phonecallsByPartner[42].phonecalls, [{ id: 6 }]);
+            assert.strictEqual(lookup.state.loadingPhonecallsByPartner[42], false);
+            assert.deepEqual(notifications, []);
+        });
+    }
+
+    QUnit.test("phonecall response from a previous search cannot populate new history", async (assert) => {
+        const deferred = makeDeferred();
+        lookup.rpc = () => deferred;
+        const pending = lookup.loadPartnerPhonecalls(42);
+        lookup.state.phonecallsByPartner = {};
+        lookup.state.loadingPhonecallsByPartner = {};
+        lookup.state.selectedContractByPartner = {};
+        deferred.resolve({ phonecalls: [{ id: 5 }], odoo_partner_found: true });
+        await pending;
+        assert.deepEqual(lookup.state.phonecallsByPartner, {});
+        assert.deepEqual(lookup.state.loadingPhonecallsByPartner, {});
+    });
+
+    QUnit.test("contract linking uses canonical holder response and dedicated call form", async (assert) => {
+        const refreshed = [];
+        lookup.reloadPartnerTickets = (id) => refreshed.push(id);
+        lookup.rpc = async (route, params) => {
+            if (route === "/helpdesk_contract_lookup/partner_phonecalls") {
+                return { phonecalls: [], odoo_partner_found: true };
+            }
+            assert.strictEqual(route, "/helpdesk_contract_lookup/link_partner_to_call");
+            assert.strictEqual(params.contract_id, 5);
+            assert.strictEqual(params.phonecall_id, 123);
+            return { status: "ok", partner_id: 43, partner_name: "Holder" };
+        };
+        await lookup.linkContractToCall(
+            { id: 42, name: "Payer" }, { contract_id: 5, number: "C005" }, true
+        );
+        assert.strictEqual(lookup.state.linkedPartnerId, 43);
+        assert.strictEqual(lookup.state.linkedContractNumber, "C005");
+        assert.deepEqual(refreshed, [42, 43]);
+        assert.deepEqual(actions[0].views, [[456, "form"]]);
+        assert.strictEqual(actions[0].res_id, 123);
+        assert.strictEqual(notifications[0].message, 'Partner "Holder" / Contract "C005" linked to call.');
+    });
+
+    QUnit.test("contract registration opens dedicated form and preserves calling phone", async (assert) => {
+        lookup.callInfo = { phone: "900000009" };
+        lookup.reloadPartnerTickets = () => {};
+        lookup.rpc = async (route, params) => {
+            if (route === "/helpdesk_contract_lookup/partner_phonecalls") {
+                return { phonecalls: [], odoo_partner_found: true };
+            }
+            assert.strictEqual(route, "/helpdesk_contract_lookup/register_incoming_call");
+            assert.strictEqual(params.contract_id, 5);
+            assert.strictEqual(params.partner_phone, "900000009");
+            return { phonecall_id: 85, partner_id: 43 };
+        };
+        await lookup.registerContractCall(
+            { id: 42, name: "Payer", primary_phone: "600000001" },
+            { contract_id: 5, number: "C005" }
+        );
+        assert.strictEqual(actions[0].res_id, 85);
+        assert.deepEqual(actions[0].views, [[456, "form"]]);
+    });
+
+    QUnit.test("closing a call refreshes all cards using each selected contract", async (assert) => {
+        const LookupAction = registry.category("actions").get("helpdesk_contract_lookup.main");
+        lookup._reloadAllPhonecalls = LookupAction.prototype._reloadAllPhonecalls.bind(lookup);
+        lookup.state.result = { partners: [{ id: 42 }, { id: 43 }] };
+        lookup.state.selectedContractByPartner[42] = { contract_id: 5, number: "C005" };
+        const requests = [];
+        lookup.rpc = async (route, params) => {
+            requests.push(params);
+            return { phonecalls: [], odoo_partner_found: true };
+        };
+        lookup.action.doAction = (action, options) => options.onClose();
+        await lookup.openPhonecall(42);
+        assert.deepEqual(requests, [
+            { partner_id: 42, contract_id: 5, contract_name: "C005" }, { partner_id: 43 },
+        ]);
     });
 
     QUnit.test("count errors can be retried without caching a false zero", async (assert) => {
@@ -261,6 +374,7 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         };
         await lookup.registerIncomingCall(42, "Example", false, "900000001", "lookup@example.com");
         assert.strictEqual(actions[0].res_id, 85);
+        assert.deepEqual(actions[0].views, [[456, "form"]], "Registration uses the dedicated lookup form");
         assert.strictEqual(lookup.state.ticketsByPartner[42], undefined);
         assert.strictEqual(lookup.state.ticketCountsByPartner[42].odoo_partner_found, true);
     });
