@@ -962,7 +962,14 @@ class Lead(models.Model):
                 return False
         date_activity = self._get_next_activity_date(
             force_today= force_today)
-        mail_activity_id = self.env['mail.activity'].with_user(self.user_id.id).create({
+        # CRM copy defaults refer to crm.team, not mail.activity.team.
+        activity_context = {
+            key: value for key, value in self.env.context.items()
+            if key != 'default_team_id'
+        }
+        mail_activity_id = self.env['mail.activity'].with_context(
+            activity_context
+        ).with_user(self.user_id.id).create({
             'res_model_id' : self.env['ir.model']._get('crm.lead').id,
             'res_model' : 'crm.lead',
             'res_id' : self.id,
