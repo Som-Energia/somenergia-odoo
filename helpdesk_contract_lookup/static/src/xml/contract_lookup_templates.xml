@@ -141,6 +141,7 @@
                                                             <div class="d-flex gap-4 small text-muted flex-wrap">
                                                                 <i class="fa fa-bolt me-1"/>
                                                                 <span><strong>Titular:</strong> <t t-esc="contract.titular || '—'"/></span>
+                                                                <span t-if="contract.titular_phone"><strong>Phone:</strong> <t t-esc="contract.titular_phone"/></span>
                                                                 <span><strong>Tarifa:</strong> <t t-esc="contract.tarifa || '—'"/></span>
                                                                 <span><strong>IBAN:</strong> <t t-esc="contract.iban || '—'"/></span>
                                                                 <span><strong>Start:</strong> <t t-esc="contract.start_date || '—'"/></span>

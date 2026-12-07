@@ -38,6 +38,9 @@ Click a contract row or focus it with the keyboard to filter the right-hand
 **Phone calls** panel by that contract. Hovering does not change the selection.
 The selected row and contract number identify the active filter; **All partner
 calls** restores the contact's history. The **Tickets** tab remains partner-scoped.
+The holder's phone appears beside their name, using ERP `www_phone` or falling
+back to `www_mobile`; it is omitted when neither is available. Missing holder
+phone data is fetched in one batch rather than once per contract.
 
 Linking or registering a call from a contract always assigns its current ERP
 holder (`titular`), even when the result card belongs to a payer, member or

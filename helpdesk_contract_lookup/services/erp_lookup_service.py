@@ -376,6 +376,19 @@ class HelpdeskContractLookupService(models.AbstractModel):
                 },
             )
 
+        # Reuse result partners and fetch any other contract holders in one batch.
+        holders_by_id = {partner["id"]: partner for partner in partners}
+        holder_ids = {
+            contract["titular"][0] for contract in contracts if contract.get("titular")
+        }
+        missing_holder_ids = sorted(holder_ids - holders_by_id.keys())
+        if missing_holder_ids:
+            holders = self._execute_kw(
+                client, "res.partner", "read", [missing_holder_ids],
+                {"fields": ["www_phone", "www_mobile"], "context": {"active_test": False}},
+            )
+            holders_by_id.update({holder["id"]: holder for holder in holders})
+
         # Bulk fetch CUPS address data
         cups_ids = list({
             contract["cups"][0]
@@ -396,6 +409,7 @@ class HelpdeskContractLookupService(models.AbstractModel):
         partner_contracts = {partner_id: {} for partner_id in partner_ids}
         for contract in contracts:
             contract_number = contract.get("name")
+            holder = holders_by_id.get((contract.get("titular") or [False])[0], {})
             cups = contract.get("cups")
             cups_info = cups_by_id.get(cups[0], {}) if cups else {}
             cups_address_parts = [
@@ -411,6 +425,7 @@ class HelpdeskContractLookupService(models.AbstractModel):
                 "cups": (cups or [False, ""])[1],
                 "cups_address": cups_address,
                 "titular": (contract.get("titular") or [False, ""])[1],
+                "titular_phone": holder.get("www_phone") or holder.get("www_mobile") or "",
                 "tarifa": (contract.get("tarifa") or [False, ""])[1],
                 "iban": (contract.get("bank") or [False, ""])[1],
                 "start_date": contract.get("data_alta") or "",

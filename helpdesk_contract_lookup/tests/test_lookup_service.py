@@ -164,7 +164,7 @@ class TestLookupService(TransactionCase):
         )
 
     def test_partner_summary_groups_contracts_and_deduplicates_phones(self):
-        self.erp_model("res.partner", records=[{
+        partner_model = self.erp_model("res.partner", records=[{
             "id": 42, "name": "Example", "www_phone": "900000000", "www_mobile": "900000000",
             "www_municipi": [1, {"name": "Girona"}], "empowering_token": "test-token",
         }])
@@ -183,6 +183,35 @@ class TestLookupService(TransactionCase):
         self.assertEqual(partner["contracts"][0]["cups_address"], "Example Street, Girona")
         self.assertEqual(partner["contracts"][0]["contract_url"], "https://erp.example.test/contract/5")
         self.assertFalse(partner["contracts"][0]["active"])
+        self.assertEqual(partner["contracts"][0]["titular_phone"], "900000000")
+        partner_model.read.assert_called_once()
+
+    def test_partner_summary_batches_holder_phones_without_using_card_phone(self):
+        records = {
+            42: {"id": 42, "name": "Payer", "www_phone": "900000000"},
+            43: {"id": 43, "www_phone": "900000001", "www_mobile": "600000001"},
+            44: {"id": 44, "www_phone": False, "www_mobile": "600000002"},
+            45: {"id": 45, "www_phone": False, "www_mobile": False},
+        }
+        partners = self.erp_model("res.partner")
+        partners.read.side_effect = lambda ids, **kwargs: [records[id_] for id_ in ids if id_ in records]
+        self.erp_model("giscedata.polissa", [1, 2, 3, 4, 5, 6, 7], [
+            {"id": id_, "name": "C00%s" % id_, "pagador": [42, "Payer"], "titular": holder}
+            for id_, holder in enumerate((
+                [43, "Holder"], [43, "Holder"], [44, "Mobile holder"],
+                [45, "No phone"], False, [46, "Unavailable holder"], [42, "Payer"],
+            ), start=1)
+        ])
+        summary = self.service._build_partner_summary(self.client, [42], 20)[0]
+        self.assertEqual(summary["primary_phone"], "900000000")
+        self.assertEqual([contract["titular_phone"] for contract in summary["contracts"]], [
+            "900000001", "900000001", "600000002", "", "", "", "900000000",
+        ])
+        self.assertEqual(partners.read.call_count, 2)
+        self.assertEqual(partners.read.call_args.args, ([43, 44, 45, 46],))
+        self.assertEqual(partners.read.call_args.kwargs, {
+            "fields": ["www_phone", "www_mobile"], "context": {"active_test": False},
+        })
 
     def test_partner_summary_keeps_administrator_contracts_without_duplicates(self):
         self.erp_model("res.partner", records=[
