@@ -3,6 +3,7 @@
 import { registry } from "@web/core/registry";
 import { Component, onWillStart, useState } from "@odoo/owl";
 import { useService } from "@web/core/utils/hooks";
+import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates";
 
 class ContractLookupAction extends Component {
     setup() {
@@ -29,6 +30,13 @@ class ContractLookupAction extends Component {
             linkedContractNumber: null,
             phonecallsByPartner: {},
             loadingPhonecallsByPartner: {},
+            historyTabByPartner: {},
+            ticketsByPartner: {},
+            loadingTicketsByPartner: {},
+            ticketErrorsByPartner: {},
+            ticketCountsByPartner: {},
+            loadingTicketCountsByPartner: {},
+            ticketCountErrorsByPartner: {},
         });
         onWillStart(async () => {
             const viewRes = await this.rpc("/helpdesk_contract_lookup/phonecall_form_view_id", {});
@@ -66,14 +74,22 @@ class ContractLookupAction extends Component {
         this.state.activeTabByContract = {};
         this.state.phonecallsByPartner = {};
         this.state.loadingPhonecallsByPartner = {};
+        this.state.historyTabByPartner = {};
+        this.state.ticketsByPartner = {};
+        this.state.loadingTicketsByPartner = {};
+        this.state.ticketErrorsByPartner = {};
+        this.state.ticketCountsByPartner = {};
+        this.state.loadingTicketCountsByPartner = {};
+        this.state.ticketCountErrorsByPartner = {};
         try {
             const result = await this._rpcSearch();
             this.state.result = result;
-            // Auto-load phonecalls for all found partners (fire and forget)
+            // Fetch only counts until the user opens a partner's Tickets tab.
             if (result && result.partners) {
                 for (const partner of result.partners) {
                     this.loadPartnerPhonecalls(partner.id);
                 }
+                this.loadPartnerTicketCounts(result.partners.map((partner) => partner.id));
             }
         } catch (error) {
             this.state.error = error.message || "Unexpected search error.";
@@ -109,6 +125,7 @@ class ContractLookupAction extends Component {
                 partner_phone: partnerPhone,
                 contract_name: contractName || null,
             });
+            this.reloadPartnerTickets(partnerId);
             const label = contractName
                 ? `Partner "${partnerName}" / Contract "${contractName}" linked to call.`
                 : `Partner "${partnerName}" linked to call.`;
@@ -164,6 +181,7 @@ class ContractLookupAction extends Component {
                     onClose: () => {
                         delete this.state.phonecallsByPartner[partnerId];
                         this.loadPartnerPhonecalls(partnerId);
+                        this.reloadPartnerTickets(partnerId);
                     },
                 }
             );
@@ -182,6 +200,7 @@ class ContractLookupAction extends Component {
                 partner_phone: partnerPhone,
                 partner_email: partnerEmail,
             });
+            this.reloadPartnerTickets(partnerId);
             this.action.doAction(
                 {
                     type: "ir.actions.act_window",
@@ -255,6 +274,103 @@ class ContractLookupAction extends Component {
         if (state === 'paid') return 'Paid';
         if (state === 'cancel') return 'Cancelled';
         return state || '—';
+    }
+
+    async setHistoryTab(partnerId, tab) {
+        this.state.historyTabByPartner[partnerId] = tab;
+        if (tab === "tickets") {
+            await this.loadPartnerTickets(partnerId);
+        }
+    }
+
+    async loadPartnerTicketCounts(partnerIds) {
+        const counts = this.state.ticketCountsByPartner;
+        const loading = this.state.loadingTicketCountsByPartner;
+        const errors = this.state.ticketCountErrorsByPartner;
+        const ids = [...new Set(partnerIds)].filter((id) => counts[id] === undefined && !loading[id]);
+        if (!ids.length) return;
+        const requestId = Symbol();
+        for (const id of ids) {
+            loading[id] = requestId;
+            delete errors[id];
+        }
+        try {
+            const response = await this.rpc("/helpdesk_contract_lookup/partner_ticket_counts", {
+                partner_ids: ids,
+            });
+            for (const id of ids) {
+                if (loading[id] === requestId) counts[id] = response.counts[id];
+            }
+        } catch (error) {
+            for (const id of ids) {
+                if (loading[id] === requestId) {
+                    errors[id] = error.message || "Unexpected error loading ticket counts.";
+                }
+            }
+        } finally {
+            for (const id of ids) {
+                if (loading[id] === requestId) loading[id] = false;
+            }
+        }
+    }
+
+    async loadPartnerTickets(partnerId) {
+        const results = this.state.ticketsByPartner;
+        const loading = this.state.loadingTicketsByPartner;
+        const errors = this.state.ticketErrorsByPartner;
+        const counts = this.state.ticketCountsByPartner;
+        const countLoading = this.state.loadingTicketCountsByPartner;
+        const countErrors = this.state.ticketCountErrorsByPartner;
+        if (results[partnerId] !== undefined || loading[partnerId]) return;
+        // A superseded response must not restore stale results or clear a newer loader.
+        const requestId = Symbol();
+        loading[partnerId] = requestId;
+        delete errors[partnerId];
+        try {
+            const response = await this.rpc("/helpdesk_contract_lookup/partner_tickets", {
+                partner_id: partnerId,
+            });
+            if (loading[partnerId] === requestId) {
+                results[partnerId] = response;
+                counts[partnerId] = { total: response.total, odoo_partner_found: response.odoo_partner_found };
+                countLoading[partnerId] = false;
+                delete countErrors[partnerId];
+            }
+        } catch (error) {
+            if (loading[partnerId] === requestId) {
+                errors[partnerId] = error.message || "Unexpected error loading tickets.";
+            }
+        } finally {
+            if (loading[partnerId] === requestId) {
+                loading[partnerId] = false;
+            }
+        }
+    }
+
+    reloadPartnerTickets(partnerId) {
+        delete this.state.ticketsByPartner[partnerId];
+        delete this.state.loadingTicketsByPartner[partnerId];
+        delete this.state.ticketErrorsByPartner[partnerId];
+        delete this.state.ticketCountsByPartner[partnerId];
+        delete this.state.loadingTicketCountsByPartner[partnerId];
+        delete this.state.ticketCountErrorsByPartner[partnerId];
+        return this.state.historyTabByPartner[partnerId] === "tickets"
+            ? this.loadPartnerTickets(partnerId)
+            : this.loadPartnerTicketCounts([partnerId]);
+    }
+
+    formatTicketDate(value) {
+        return value ? formatDateTime(deserializeDateTime(value)) : "";
+    }
+
+    openTicket(ticketId, partnerId) {
+        return this.action.doAction({
+            type: "ir.actions.act_window",
+            res_model: "helpdesk.ticket",
+            res_id: ticketId,
+            views: [[false, "form"]],
+            target: "new",
+        }, { onClose: () => this.reloadPartnerTickets(partnerId) });
     }
 
     async loadPartnerPhonecalls(partnerId) {
