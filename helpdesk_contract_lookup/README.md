@@ -41,6 +41,8 @@ calls** restores the contact's history. The **Tickets** tab remains partner-scop
 The holder's phone appears beside their name, using ERP `www_phone` or falling
 back to `www_mobile`; it is omitted when neither is available. Missing holder
 phone data is fetched in one batch rather than once per contract.
+The holder's name opens their ERP contact record in a new tab when the ERP
+partner URL template is configured; otherwise it remains plain text.
 
 Linking or registering a call from a contract always assigns its current ERP
 holder (`titular`), even when the result card belongs to a payer, member or

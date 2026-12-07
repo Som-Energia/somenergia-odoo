@@ -425,6 +425,8 @@ class HelpdeskContractLookupService(models.AbstractModel):
                 "cups": (cups or [False, ""])[1],
                 "cups_address": cups_address,
                 "titular": (contract.get("titular") or [False, ""])[1],
+                "titular_url": self._build_erp_partner_url(contract["titular"][0])
+                if contract.get("titular") else "",
                 "titular_phone": holder.get("www_phone") or holder.get("www_mobile") or "",
                 "tarifa": (contract.get("tarifa") or [False, ""])[1],
                 "iban": (contract.get("bank") or [False, ""])[1],

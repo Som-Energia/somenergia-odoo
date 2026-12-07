@@ -213,6 +213,27 @@ class TestLookupService(TransactionCase):
             "fields": ["www_phone", "www_mobile"], "context": {"active_test": False},
         })
 
+    def test_contract_holder_url_uses_holder_id_and_configured_template(self):
+        partners = self.erp_model("res.partner")
+        partners.read.side_effect = lambda ids, **kwargs: [
+            {"id": id_, "name": "Partner %s" % id_} for id_ in ids
+        ]
+        self.erp_model("giscedata.polissa", [5, 6], [
+            {"id": 5, "name": "C005", "titular": [43, "Holder"], "pagador": [42, "Payer"]},
+            {"id": 6, "name": "C006", "titular": False, "pagador": [42, "Payer"]},
+        ])
+        for template, expected in (
+            ("https://erp.example.test/partner/{res_id}", "https://erp.example.test/partner/43"),
+            ("", ""),
+        ):
+            with self.subTest(template=template):
+                partners.read.reset_mock()
+                self.params.set_param("helpdesk_contract_lookup.erp_partner_url_template", template)
+                summary = self.service._build_partner_summary(self.client, [42], 20)[0]
+                self.assertEqual(summary["contracts"][0]["titular_url"], expected)
+                self.assertEqual(summary["contracts"][1]["titular_url"], "")
+                self.assertEqual(partners.read.call_count, 2, "Links do not add ERP reads")
+
     def test_partner_summary_keeps_administrator_contracts_without_duplicates(self):
         self.erp_model("res.partner", records=[
             {"id": 42, "name": "Administrator"}, {"id": 43, "name": "Holder"},
