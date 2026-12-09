@@ -265,8 +265,12 @@ class TestLookupHttp(HttpCase):
             connect.assert_not_called()
 
     def test_contract_history_and_linking_respect_call_record_rules(self):
+        contract = self.env["som.erp.contract"]._get_or_create_reference(5, "C005")
         hidden = self.env["crm.phonecall"].create({
-            "name": "Hidden call", "som_contract_erp_id": 5, "som_contract_name": "C005",
+            "name": "Hidden call", "som_erp_contract_id": contract.id,
+        })
+        visible = self.env["crm.phonecall"].create({
+            "name": "Visible call", "som_erp_contract_id": contract.id,
         })
         self.env["ir.rule"].create({
             "name": "Hide lookup contract call", "model_id": self.env["ir.model"]._get_id("crm.phonecall"),
@@ -274,35 +278,69 @@ class TestLookupHttp(HttpCase):
         })
         self.login_agent()
         result = self.rpc(
-            "partner_phonecalls", partner_id=self.partner.som_erp_id, contract_id=5, contract_name="C005",
+            "partner_phonecalls", partner_id=self.partner.som_erp_id, contract_id=5,
         )["result"]
-        self.assertNotIn(hidden.id, [call["id"] for call in result["phonecalls"]])
+        self.assertEqual([call["id"] for call in result["phonecalls"]], [visible.id])
         blocked = self.rpc(
             "link_partner_to_call", phonecall_id=hidden.id, partner_id=self.partner.som_erp_id,
         )
         self.assertEqual(blocked["error"]["data"]["name"], "odoo.exceptions.AccessError")
 
-    def test_contract_history_crosses_card_partners_and_includes_number_only_calls(self):
+    def test_contract_history_uses_only_local_relation_independently_of_card_partner(self):
         calls = self.env["crm.phonecall"]
+        contracts = self.env["som.erp.contract"]
+        first = contracts._get_or_create_reference(5, "C005")
+        second = contracts._get_or_create_reference(6, "C006")
         matching = calls.create([
-            {"name": "Holder call", "som_contract_erp_id": 5, "som_contract_name": "C005"},
-            {"name": "Legacy call", "partner_id": self.partner.id, "som_contract_name": "C005"},
+            {"name": "Relation only", "som_erp_contract_id": first.id},
+            {"name": "Unrelated legacy snapshots", "partner_id": self.partner.id,
+             "som_erp_contract_id": first.id, "som_contract_erp_id": 6, "som_contract_name": "C006"},
         ])
-        calls.create([
-            {"name": "Other contract", "partner_id": self.partner.id, "som_contract_erp_id": 6,
-             "som_contract_name": "C006"},
-            {"name": "Conflicting ID", "som_contract_erp_id": 6, "som_contract_name": "C005"},
+        legacy = calls.create([
+            {"name": "Legacy ID only", "partner_id": self.partner.id,
+             "som_contract_erp_id": 5, "som_contract_name": "C005"},
+            {"name": "Legacy number only", "partner_id": self.partner.id, "som_contract_name": "C005"},
         ])
+        other = calls.create({
+            "name": "Other relation with matching legacy snapshots", "som_erp_contract_id": second.id,
+            "som_contract_erp_id": 5, "som_contract_name": "C005",
+        })
         self.login_agent()
         for partner_id in (self.partner.som_erp_id, 987654399):
             result = self.rpc(
-                "partner_phonecalls", partner_id=partner_id, contract_id=5, contract_name="C005",
+                "partner_phonecalls", partner_id=partner_id, contract_id=5,
             )["result"]
             self.assertEqual(result["odoo_partner_found"], partner_id == self.partner.som_erp_id)
             self.assertEqual({call["id"] for call in result["phonecalls"]}, set(matching.ids))
+        second_history = self.rpc(
+            "partner_phonecalls", partner_id=self.partner.som_erp_id, contract_id=6,
+        )["result"]
+        self.assertEqual([call["id"] for call in second_history["phonecalls"]], [other.id])
         general = self.rpc("partner_phonecalls", partner_id=self.partner.som_erp_id)["result"]
         self.assertIn(matching[1].id, [call["id"] for call in general["phonecalls"]])
         self.assertNotIn(matching[0].id, [call["id"] for call in general["phonecalls"]])
+        self.assertTrue(set(legacy.ids).issubset({call["id"] for call in general["phonecalls"]}))
+
+    def test_contract_history_requires_backfill_and_ignores_retained_snapshots_after_unlink(self):
+        calls = self.env["crm.phonecall"]
+        call = calls.create({
+            "name": "Callinfo historical call", "som_contract_erp_id": 5,
+            "som_contract_name": "C005", "som_contract_address": "Original address",
+        })
+        self.login_agent()
+        params = {"partner_id": self.partner.som_erp_id, "contract_id": 5}
+        self.assertEqual(self.rpc("partner_phonecalls", **params)["result"]["phonecalls"], [])
+        self.assertFalse(self.env["som.erp.contract"].search([("erp_id", "=", 5)]))
+        calls._backfill_erp_contracts()
+        self.assertEqual(
+            [row["id"] for row in self.rpc("partner_phonecalls", **params)["result"]["phonecalls"]],
+            [call.id],
+        )
+        call.write({"som_erp_contract_id": False})
+        self.assertEqual(self.rpc("partner_phonecalls", **params)["result"]["phonecalls"], [])
+        self.assertEqual((call.som_contract_erp_id, call.som_contract_name, call.som_contract_address), (
+            5, "C005", "Original address",
+        ))
 
     def test_invalid_contract_assignment_does_not_change_or_create_calls(self):
         self.login_agent()
@@ -316,12 +354,6 @@ class TestLookupHttp(HttpCase):
                         params["phonecall_id"] = self.call.id
                     result = self.rpc(endpoint, **params)
                     self.assertEqual(result["error"]["data"]["name"], "odoo.exceptions.ValidationError")
-            for value in (None, False, "", [], {}):
-                result = self.rpc(
-                    "partner_phonecalls", partner_id=self.partner.som_erp_id,
-                    contract_id=5, contract_name=value,
-                )
-                self.assertEqual(result["error"]["data"]["name"], "odoo.exceptions.ValidationError")
             connect.assert_not_called()
         self.assertEqual(self.env["crm.phonecall"].search_count([]), count)
         self.call.invalidate_recordset()

@@ -82,15 +82,32 @@ edit or delete reference data directly. Imports use a private, server-validated
 boundary. References have no manual archive/delete workflow; linked records are
 protected against deletion.
 
-### Upgrade
+### Cutover from Callinfo
 
-Update **both** `odoo_callinfo` and `helpdesk_contract_lookup`. The Callinfo
-`16.0.0.2.0` migration links existing calls (including archived calls) with a positive ERP contract ID to
-one local reference per ID. It preserves their contact, phone and snapshot data
-and does not guess the current holder from historical calls. Such references
-have no holder until the next authoritative ERP-backed interaction.
-Number-only legacy calls are not automatically linked, but remain visible in
-lookup contract history. The migration is idempotent and needs no ERP connection.
+Callinfo call input and lookup call handling are not intended to run in parallel.
+Switch in this order:
+
+1. Stop Callinfo call input, including updates to existing calls.
+2. Update **both** `odoo_callinfo` and `helpdesk_contract_lookup` and complete the
+   historical backfill against the final Callinfo data.
+3. Start using lookup for call handling.
+
+The Callinfo `16.0.0.2.0` migration links existing calls (including archived calls)
+with a positive `som_contract_erp_id` to one local reference per ERP ID. It preserves
+their contact, phone and snapshot data and does not guess the current holder from
+historical calls. Such references have no holder until the next authoritative
+ERP-backed interaction. The migration is idempotent and needs no ERP connection.
+If the upgrade ran before the cutover, verify any existing links against the final
+Callinfo data and run the missing-reference backfill explicitly; it does not
+repair existing links. Updating the same module version does not automatically
+rerun its migration.
+
+Until it is disconnected, Callinfo keeps storing the legacy integer
+`som_contract_erp_id`; it does not dynamically create local contract references.
+No runtime synchronization between this integer and the new relation is added.
+Lookup contract histories use **only** `som_erp_contract_id`: calls without that
+relation, including number-only legacy records, are excluded until explicitly
+linked. They remain available through their assigned contact's call history.
 
 ## Contract phone calls
 
@@ -113,9 +130,9 @@ or reactivating them.
 
 Contract actions store the local contract reference together with ERP ID, number
 and supply-address snapshots. A partner-only link clears the reference and all
-three snapshot fields. Contract history also
-includes older calls that stored only the contract number, regardless of which
-contact was assigned.
+three snapshot fields. Contract history follows the local relation independently
+of the assigned contact. Legacy integer IDs and number/address snapshots are
+not used as fallback identifiers for that history.
 
 **Register Incoming Call** is available at both contact and contract level.
 Both open the dedicated lookup call form. Contract registration preassigns the

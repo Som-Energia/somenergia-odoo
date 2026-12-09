@@ -121,7 +121,7 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         await lookup.selectContract(42, null);
         assert.strictEqual(lookup.state.selectedContractByPartner[42], undefined);
         assert.deepEqual(requests, [
-            { partner_id: 42, contract_id: 5, contract_name: "C005" }, { partner_id: 42 },
+            { partner_id: 42, contract_id: 5 }, { partner_id: 42 },
         ]);
         assert.strictEqual(lookup.state.ticketsByPartner[42], tickets, "Contract focus does not change Tickets");
     });
@@ -211,7 +211,7 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         lookup.action.doAction = (action, options) => options.onClose();
         await lookup.openPhonecall(42);
         assert.deepEqual(requests, [
-            { partner_id: 42, contract_id: 5, contract_name: "C005" }, { partner_id: 43 },
+            { partner_id: 42, contract_id: 5 }, { partner_id: 43 },
         ]);
     });
 

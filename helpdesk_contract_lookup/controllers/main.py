@@ -297,7 +297,7 @@ class HelpdeskContractLookupController(http.Controller):
         methods=["POST"],
         csrf=False,
     )
-    def partner_phonecalls(self, partner_id=None, contract_id=None, contract_name=None):
+    def partner_phonecalls(self, partner_id=None, contract_id=None):
         self._check_access()
         if not partner_id:
             raise ValidationError("partner_id is required.")
@@ -310,15 +310,9 @@ class HelpdeskContractLookupController(http.Controller):
         if contract_id is not None:
             if type(contract_id) is not int or contract_id <= 0:
                 raise ValidationError("A positive integer contract_id is required.")
-            if not isinstance(contract_name, str) or not contract_name.strip():
-                raise ValidationError("A contract_name is required for contract history.")
-            # Include older lookup calls that only stored the contract number.
-            domain = [
-                "|", ("som_erp_contract_id.erp_id", "=", contract_id),
-                "|", ("som_contract_erp_id", "=", contract_id),
-                "&", ("som_contract_erp_id", "=", False),
-                ("som_contract_name", "=", contract_name),
-            ]
+            # Callinfo input is stopped and backfilled before switching to lookup.
+            # The local relation is the only contract identity after that cutover.
+            domain = [("som_erp_contract_id.erp_id", "=", contract_id)]
         elif not odoo_partner:
             return {"phonecalls": [], "odoo_partner_found": False}
         else:

@@ -464,9 +464,7 @@ class ContractLookupAction extends Component {
         try {
             const response = await this.rpc("/helpdesk_contract_lookup/partner_phonecalls", {
                 partner_id: partnerId,
-                ...(contract ? {
-                    contract_id: contract.contract_id, contract_name: contract.number,
-                } : {}),
+                ...(contract ? { contract_id: contract.contract_id } : {}),
             });
             if (loading[partnerId] === requestId) {
                 results[partnerId] = {
