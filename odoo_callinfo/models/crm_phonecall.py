@@ -55,6 +55,9 @@ class CrmPhonecall(models.Model):
         string="Contract ERP Id",
         index=True,
     )
+    som_erp_contract_id = fields.Many2one(
+        "som.erp.contract", string="ERP Contract", index=True, ondelete="restrict",
+    )
     som_contract_name = fields.Char(
         string="Contract name",
         index=True,
@@ -62,6 +65,23 @@ class CrmPhonecall(models.Model):
     som_contract_address = fields.Char(
         string="Contract address",
     )
+
+    @api.model
+    def _backfill_erp_contracts(self):
+        """Link ID-based legacy records without guessing holders or number-only matches."""
+        calls = self.sudo().with_context(active_test=False).search([
+            ("som_contract_erp_id", ">", 0), ("som_erp_contract_id", "=", False),
+        ], order="date desc, id desc")
+        contracts = self.env["som.erp.contract"]
+        by_erp_id = {}
+        for call in calls:
+            erp_id = call.som_contract_erp_id
+            if erp_id not in by_erp_id:
+                by_erp_id[erp_id] = contracts._get_or_create_reference(
+                    erp_id, call.som_contract_name or str(erp_id), call.som_contract_address,
+                )
+            # Do not rewrite snapshot fields, phone numbers or historical partners.
+            call.write({"som_erp_contract_id": by_erp_id[erp_id].id})
 
     som_category_ids = fields.Many2many(
         comodel_name="product.category",

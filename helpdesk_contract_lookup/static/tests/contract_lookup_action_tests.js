@@ -544,6 +544,70 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         assert.deepEqual(lookup.state.ticketCountsByPartner, {});
     });
 
+    QUnit.test("person ticket preparation opens an unsaved form without a contract", async (assert) => {
+        lookup.state.selectedContractByPartner[42] = { contract_id: 5 };
+        lookup.rpc = async (route, params) => {
+            assert.strictEqual(route, "/helpdesk_contract_lookup/prepare_ticket");
+            assert.deepEqual(params, { partner_id: 42 });
+            return { odoo_partner_id: 142, partner_id: 42, odoo_contract_id: false };
+        };
+        await lookup.createTicket({ id: 42 });
+        assert.strictEqual(actions.length, 1);
+        assert.strictEqual(actions[0].res_model, "helpdesk.ticket");
+        assert.strictEqual(actions[0].res_id, undefined, "Preparation does not create a ticket");
+        assert.strictEqual(actions[0].target, "new");
+        assert.deepEqual(actions[0].context, {
+            default_partner_id: 142, default_som_erp_contract_id: false, default_contract_id: false,
+        });
+        assert.strictEqual(lookup.state.preparingTicket, false);
+    });
+
+    QUnit.test("contract ticket uses server holder and refreshes card and holder histories on close", async (assert) => {
+        lookup.rpc = async (route, params) => {
+            assert.strictEqual(route, "/helpdesk_contract_lookup/prepare_ticket");
+            assert.deepEqual(params, { partner_id: 42, contract_id: 5 });
+            return { odoo_partner_id: 143, partner_id: 43, odoo_contract_id: 205 };
+        };
+        const refreshed = [];
+        lookup.reloadPartnerTickets = (partnerId) => refreshed.push(partnerId);
+        lookup.action.doAction = async (action, options) => {
+            assert.deepEqual(action.context, {
+                default_partner_id: 143, default_som_erp_contract_id: 205, default_contract_id: false,
+            });
+            assert.deepEqual(refreshed, [], "Wait for save or cancellation");
+            await options.onClose();
+        };
+        await lookup.createTicket({ id: 42 }, { contract_id: 5 });
+        assert.deepEqual(refreshed, [42, 43]);
+    });
+
+    QUnit.test("ticket preparation blocks duplicate clicks while resolving ERP", async (assert) => {
+        const deferred = makeDeferred();
+        let requests = 0;
+        lookup.rpc = () => { requests++; return deferred; };
+        const pending = lookup.createTicket({ id: 42 });
+        await lookup.createTicket({ id: 42 });
+        assert.strictEqual(requests, 1);
+        assert.strictEqual(lookup.state.preparingTicket, true);
+        deferred.resolve({ odoo_partner_id: 142, partner_id: 42 });
+        await pending;
+        assert.strictEqual(actions.length, 1);
+        assert.strictEqual(lookup.state.preparingTicket, false);
+    });
+
+    QUnit.test("ticket preparation failure opens no form and allows retry", async (assert) => {
+        lookup.rpc = async () => { throw new Error("ERP unavailable"); };
+        await lookup.createTicket({ id: 42 }, { contract_id: 5 });
+        assert.strictEqual(actions.length, 0);
+        assert.strictEqual(lookup.state.preparingTicket, false);
+        assert.deepEqual(notifications, [{
+            message: "ERP unavailable", options: { type: "danger" },
+        }]);
+        lookup.rpc = async () => ({ odoo_partner_id: 142, partner_id: 42 });
+        await lookup.createTicket({ id: 42 });
+        assert.strictEqual(actions.length, 1);
+    });
+
     QUnit.test("standalone linking returns false without an unhandled rejection", async (assert) => {
         lookup.rpc = async () => {
             throw new Error();

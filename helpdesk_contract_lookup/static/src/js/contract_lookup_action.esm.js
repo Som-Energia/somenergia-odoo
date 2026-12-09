@@ -33,6 +33,7 @@ class ContractLookupAction extends Component {
             selectedContractByPartner: {},
             historyTabByPartner: {},
             ticketsByPartner: {},
+            preparingTicket: false,
             loadingTicketsByPartner: {},
             ticketErrorsByPartner: {},
             ticketCountsByPartner: {},
@@ -184,6 +185,40 @@ class ContractLookupAction extends Component {
             (this.callInfo && this.callInfo.phone) || partner.primary_phone,
             partner.email, contract.contract_id
         );
+    }
+
+    async createTicket(partner, contract = null) {
+        if (this.state.preparingTicket) return;
+        this.state.preparingTicket = true;
+        try {
+            const response = await this.rpc("/helpdesk_contract_lookup/prepare_ticket", {
+                partner_id: partner.id,
+                ...(contract ? { contract_id: contract.contract_id } : {}),
+            });
+            await this.action.doAction({
+                type: "ir.actions.act_window",
+                res_model: "helpdesk.ticket",
+                views: [[false, "form"]],
+                target: "new",
+                context: {
+                    default_partner_id: response.odoo_partner_id,
+                    default_som_erp_contract_id: response.odoo_contract_id || false,
+                    // This is the unrelated local contract.contract relation.
+                    default_contract_id: false,
+                },
+            }, {
+                onClose: () => Promise.all(
+                    [...new Set([partner.id, response.partner_id].filter(Boolean))]
+                        .map((partnerId) => this.reloadPartnerTickets(partnerId))
+                ),
+            });
+        } catch (error) {
+            this.notification.add(error.message || "Unexpected error preparing a new ticket.", {
+                type: "danger",
+            });
+        } finally {
+            this.state.preparingTicket = false;
+        }
     }
 
     async openPartnerInOdoo(partnerId, partnerName, partnerVat, partnerEmail, partnerPhone) {

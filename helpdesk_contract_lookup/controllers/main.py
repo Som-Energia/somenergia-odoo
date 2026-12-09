@@ -84,22 +84,26 @@ class HelpdeskContractLookupController(http.Controller):
         contract_id=None, contract_name=None,
     ):
         contract_values = {
+            "som_erp_contract_id": False,
             "som_contract_erp_id": False,
             "som_contract_name": contract_name or False,
             "som_contract_address": False,
         }
         if contract_id is not None:
-            data = request.env["helpdesk.contract.lookup.service"]._get_contract_call_data(contract_id)
+            partner, contract, data = request.env[
+                "helpdesk.contract.lookup.service"
+            ]._prepare_local_contract(contract_id)
             holder = data["partner"]
             partner_id, partner_name, partner_vat = holder["id"], holder.get("name"), holder.get("vat")
             partner_email = holder.get("www_email")
             partner_phone = holder.get("www_phone") or holder.get("www_mobile")
-            contract_values = data["contract_values"]
+            contract_values = dict(data["contract_values"], som_erp_contract_id=contract.id)
         if not partner_id:
             raise ValidationError("partner_id is required.")
-        partner = self._get_or_create_odoo_partner(
-            partner_id, partner_name, partner_vat, partner_email, partner_phone
-        )
+        if contract_id is None:
+            partner = self._get_or_create_odoo_partner(
+                partner_id, partner_name, partner_vat, partner_email, partner_phone
+            )
         return {
             **contract_values,
             "partner_id": partner.id,
@@ -121,20 +125,44 @@ class HelpdeskContractLookupController(http.Controller):
         self._check_access()
         if not phonecall_id or (not partner_id and contract_id is None):
             raise ValidationError("phonecall_id and partner_id are required.")
-        phonecall = request.env["crm.phonecall"].sudo().browse(phonecall_id)
+        phonecall = request.env["crm.phonecall"].browse(phonecall_id)
         if not phonecall.exists():
             raise ValidationError("Phone call record not found.")
+        phonecall.check_access_rights("read")
+        phonecall.check_access_rule("read")
 
         values = self._call_partner_values(
             partner_id, partner_name, partner_vat, partner_email, partner_phone,
             contract_id, contract_name,
         )
-        phonecall.write(values)
+        # Helpdesk agents may link other agents' visible calls without a sales role.
+        phonecall.sudo().write(values)
         result = {"status": "ok"}
         if contract_id is not None:
             result["partner_id"] = values["som_caller_erp_id"]
             result["partner_name"] = values["som_caller_name"]
         return result
+
+    @http.route(
+        "/helpdesk_contract_lookup/prepare_ticket",
+        type="json", auth="user", methods=["POST"], csrf=False,
+    )
+    def prepare_ticket(self, partner_id=None, contract_id=None):
+        self._check_access()
+        request.env["helpdesk.ticket"].check_access_rights("create")
+        service = request.env["helpdesk.contract.lookup.service"]
+        if contract_id is not None:
+            partner, contract, data = service._prepare_local_contract(contract_id)
+        else:
+            partner = service._prepare_ticket_contact(partner_id)
+            contract = request.env["som.erp.contract"]
+        # Preparing defaults never creates a ticket. The ordinary form handles
+        # required fields, permissions and the final save or cancellation.
+        return {
+            "odoo_partner_id": partner.id,
+            "partner_id": partner.som_erp_id,
+            "odoo_contract_id": contract.id if contract else False,
+        }
 
     @http.route(
         "/helpdesk_contract_lookup/open_partner_in_odoo",
@@ -286,6 +314,7 @@ class HelpdeskContractLookupController(http.Controller):
                 raise ValidationError("A contract_name is required for contract history.")
             # Include older lookup calls that only stored the contract number.
             domain = [
+                "|", ("som_erp_contract_id.erp_id", "=", contract_id),
                 "|", ("som_contract_erp_id", "=", contract_id),
                 "&", ("som_contract_erp_id", "=", False),
                 ("som_contract_name", "=", contract_name),
@@ -295,7 +324,7 @@ class HelpdeskContractLookupController(http.Controller):
         else:
             domain = [("partner_id", "=", odoo_partner.id)]
 
-        calls = request.env["crm.phonecall"].sudo().search(
+        calls = request.env["crm.phonecall"].search(
             domain,
             order="date desc",
         )

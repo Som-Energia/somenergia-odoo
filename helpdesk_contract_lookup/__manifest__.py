@@ -5,7 +5,7 @@
     "author": "Som Energia",
     "website": "https://www.somenergia.coop/",
     "category": "Services/Helpdesk",
-    "version": "16.0.1.0.0",
+    "version": "16.0.1.1.0",
     "license": "AGPL-3",
     "depends": [
         "base",
@@ -16,6 +16,7 @@
     "data": [
         "security/lookup_security.xml",
         "views/crm_phonecall_views.xml",
+        "views/helpdesk_ticket_views.xml",
         "views/menu.xml",
         "views/res_partner_views.xml",
         "views/res_config_settings_views.xml",

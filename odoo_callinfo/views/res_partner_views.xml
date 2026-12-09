@@ -5,6 +5,13 @@
         <field name="model">res.partner</field>
         <field name="inherit_id" ref="base.view_partner_form"/>
         <field name="arch" type="xml">
+            <div name="button_box" position="inside">
+                <button name="action_view_erp_contracts" type="object"
+                    class="oe_stat_button" icon="fa-bolt"
+                    groups="odoo_callinfo.group_erp_contract_user">
+                    <div class="o_stat_info"><span class="o_stat_text">ERP Contracts</span></div>
+                </button>
+            </div>
             <field name="vat" position="after">
                 <field name="som_erp_id"/>
             </field>

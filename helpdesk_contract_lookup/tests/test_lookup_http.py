@@ -81,7 +81,7 @@ class TestLookupHttp(HttpCase):
         for endpoint in (
             "search", "contract_details", "phonecall_form_view_id", "link_partner_to_call",
             "open_partner_in_odoo", "register_incoming_call", "partner_phonecalls", "partner_tickets",
-            "partner_ticket_counts",
+            "partner_ticket_counts", "prepare_ticket",
         ):
             with self.subTest(endpoint=endpoint):
                 result = self.rpc(endpoint)
@@ -182,6 +182,9 @@ class TestLookupHttp(HttpCase):
                 5, "C005", "Supply Street, Girona",
             ))
             self.assertEqual((call.som_phone, call.partner_phone), ("900000009", "900000009"))
+            self.assertEqual(call.som_erp_contract_id.erp_id, 5)
+            self.assertEqual(call.som_erp_contract_id.partner_id, holder)
+        self.assertEqual(self.env["som.erp.contract"].search_count([("erp_id", "=", 5)]), 1)
 
     def test_contract_link_reuses_archived_holder_without_updating_contact(self):
         holder = self.env["res.partner"].create({
@@ -199,9 +202,11 @@ class TestLookupHttp(HttpCase):
         self.assertEqual((holder.name, holder.email), ("Original holder", "original@example.com"))
 
     def test_partner_only_link_clears_all_previous_contract_fields(self):
+        contract = self.env["som.erp.contract"]._get_or_create_reference(5, "C005", "Old supply address")
         self.call.write({
             "som_contract_erp_id": 5, "som_contract_name": "C005",
             "som_contract_address": "Old supply address",
+            "som_erp_contract_id": contract.id,
         })
         self.login_agent()
         result = self.rpc(
@@ -212,6 +217,70 @@ class TestLookupHttp(HttpCase):
         self.assertFalse(self.call.som_contract_erp_id)
         self.assertFalse(self.call.som_contract_name)
         self.assertFalse(self.call.som_contract_address)
+        self.assertFalse(self.call.som_erp_contract_id)
+
+    def test_prepare_contract_ticket_creates_defaults_not_ticket_and_reuses_call_contract(self):
+        self.login_agent()
+        service = type(self.env["helpdesk.contract.lookup.service"])
+        before = self.env["helpdesk.ticket"].search_count([])
+        with patch.object(service, "_get_erp_client", return_value=self.contract_erp_client()):
+            prepared = self.rpc(
+                "prepare_ticket", partner_id=self.partner.som_erp_id, contract_id=5,
+            )["result"]
+            linked = self.rpc("link_partner_to_call", phonecall_id=self.call.id, contract_id=5)
+            self.assertEqual(linked["result"]["status"], "ok")
+        self.call.invalidate_recordset()
+        self.assertEqual(prepared["odoo_contract_id"], self.call.som_erp_contract_id.id)
+        self.assertEqual(prepared["odoo_partner_id"], self.call.partner_id.id)
+        self.assertEqual(prepared["partner_id"], 987654322)
+        self.assertEqual(self.env["helpdesk.ticket"].search_count([]), before)
+        # A normal save, not the preparation route, creates the ticket.
+        ticket = self.env["helpdesk.ticket"].with_user(self.agent).create({
+            "name": "From lookup", "description": "<p>Saved by agent</p>",
+            "partner_id": prepared["odoo_partner_id"], "som_erp_contract_id": prepared["odoo_contract_id"],
+        })
+        self.assertEqual(ticket.som_erp_contract_id, self.call.som_erp_contract_id)
+
+    def test_prepare_person_ticket_creates_contact_without_contract(self):
+        self.login_agent()
+        service = type(self.env["helpdesk.contract.lookup.service"])
+        before = self.env["helpdesk.ticket"].search_count([])
+        with patch.object(service, "_get_erp_client", return_value=self.contract_erp_client()):
+            prepared = self.rpc("prepare_ticket", partner_id=987654322)["result"]
+        holder = self.env["res.partner"].browse(prepared["odoo_partner_id"])
+        self.assertEqual(holder.som_erp_id, 987654322)
+        self.assertFalse(prepared["odoo_contract_id"])
+        self.assertEqual(self.env["helpdesk.ticket"].search_count([]), before)
+        self.assertFalse(self.env["som.erp.contract"].search([("erp_id", "=", 5)]))
+
+    def test_prepare_ticket_requires_authentication_and_valid_parameters(self):
+        self.assertIn("error", self.rpc("prepare_ticket", partner_id=987654322))
+        self.login_agent()
+        service = type(self.env["helpdesk.contract.lookup.service"])
+        with patch.object(service, "_get_erp_client") as connect:
+            for params in ({}, {"partner_id": True}, {"partner_id": "5"}, {"contract_id": 0}):
+                with self.subTest(params=params):
+                    result = self.rpc("prepare_ticket", **params)
+                    self.assertEqual(result["error"]["data"]["name"], "odoo.exceptions.ValidationError")
+            connect.assert_not_called()
+
+    def test_contract_history_and_linking_respect_call_record_rules(self):
+        hidden = self.env["crm.phonecall"].create({
+            "name": "Hidden call", "som_contract_erp_id": 5, "som_contract_name": "C005",
+        })
+        self.env["ir.rule"].create({
+            "name": "Hide lookup contract call", "model_id": self.env["ir.model"]._get_id("crm.phonecall"),
+            "domain_force": "[('id', '!=', %s)]" % hidden.id,
+        })
+        self.login_agent()
+        result = self.rpc(
+            "partner_phonecalls", partner_id=self.partner.som_erp_id, contract_id=5, contract_name="C005",
+        )["result"]
+        self.assertNotIn(hidden.id, [call["id"] for call in result["phonecalls"]])
+        blocked = self.rpc(
+            "link_partner_to_call", phonecall_id=hidden.id, partner_id=self.partner.som_erp_id,
+        )
+        self.assertEqual(blocked["error"]["data"]["name"], "odoo.exceptions.AccessError")
 
     def test_contract_history_crosses_card_partners_and_includes_number_only_calls(self):
         calls = self.env["crm.phonecall"]

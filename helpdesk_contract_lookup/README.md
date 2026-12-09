@@ -32,6 +32,66 @@ This behavior uses the existing ERP connection settings and applies only during
 the ERP or change the ticket contact, including tickets initially left unlinked.
 Standard Odoo routing through `References` and `In-Reply-To` is unchanged.
 
+## Create tickets from lookup
+
+**Create Ticket** is available on both the person card and each contract:
+
+| Entry point | Ticket contact | ERP contract |
+|---|---|---|
+| Person | That person, resolved from the ERP | None, even if a contract row was selected |
+| Contract | Its current ERP holder, not the card's payer or representative | The selected contract |
+
+The server prepares the local contact and contract, then opens the ordinary
+Helpdesk ticket form in a dialog. A ticket is created only when the agent saves.
+Cancelling leaves no empty ticket, but imported contacts and contracts remain
+available. Closing the dialog refreshes ticket counts and any open ticket lists
+for both the result card and the holder.
+
+Ticket creation and explicit contract changes validate the holder server-side.
+Unrelated edits to old tickets do not replace their historical contact.
+The existing local `contract_id` relation to `contract.contract` is not repurposed;
+the ERP reference uses `som_erp_contract_id`.
+
+## Shared ERP contract references
+
+The `som.erp.contract` model belongs to `odoo_callinfo`, which already owns
+`res.partner.som_erp_id` and call contract snapshots. This addon extends it with
+Helpdesk navigation, avoiding a dependency from Callinfo back to Helpdesk.
+
+Each local reference stores a unique ERP ID, number, supply address and current
+holder. The ERP holder ID is derived from the local contact's `som_erp_id`.
+References are imported on demand when preparing tickets or registering/linking
+contract calls, never by merely searching the ERP.
+
+Reusing a reference refreshes its number, address and current holder from the ERP.
+Changes produce one internal chatter note showing old and new values; unchanged
+data produces no update note. Failed ERP reads do not clear existing information.
+Existing local contacts are still never updated or reactivated.
+
+The holder's contact has an **ERP Contracts** button. Contract forms show their
+current holder, internal chatter, **Phone Calls** and **Tickets** buttons.
+Lists and counts respect the current user's record rules. This is a list of
+locally imported references, not a complete ERP contract catalogue.
+Smart-button counts and their initial lists use normal active-record filtering,
+even when reached from an archived holder.
+Updating a contract's holder does not reassign existing tickets or phone calls.
+Call number/address fields remain historical snapshots rather than related fields.
+
+Helpdesk users can read references and add chatter notes, but cannot create,
+edit or delete reference data directly. Imports use a private, server-validated
+boundary. References have no manual archive/delete workflow; linked records are
+protected against deletion.
+
+### Upgrade
+
+Update **both** `odoo_callinfo` and `helpdesk_contract_lookup`. The Callinfo
+`16.0.0.2.0` migration links existing calls (including archived calls) with a positive ERP contract ID to
+one local reference per ID. It preserves their contact, phone and snapshot data
+and does not guess the current holder from historical calls. Such references
+have no holder until the next authoritative ERP-backed interaction.
+Number-only legacy calls are not automatically linked, but remain visible in
+lookup contract history. The migration is idempotent and needs no ERP connection.
+
 ## Contract phone calls
 
 Click a contract row or focus it with the keyboard to filter the right-hand
@@ -51,8 +111,9 @@ ERP before writing; failure leaves the existing call unchanged.
 Existing local contacts, including archived ones, are reused without updating
 or reactivating them.
 
-Contract actions store the ERP contract ID, number and supply address together.
-A partner-only link clears all three contract fields. Contract history also
+Contract actions store the local contract reference together with ERP ID, number
+and supply-address snapshots. A partner-only link clears the reference and all
+three snapshot fields. Contract history also
 includes older calls that stored only the contract number, regardless of which
 contact was assigned.
 
@@ -80,11 +141,15 @@ Ticket scope comes from the native contact's Helpdesk button (`partner_id child_
 the Odoo contact), including child contacts. Both the list and its count respect
 the current user's access rights and record rules. Native active-record filtering
 is preserved; closed stages are not excluded.
-Resolving an ERP contact includes archived Odoo contacts but never creates,
-updates or reactivates a contact.
+History queries include archived Odoo contacts but never create, update or
+reactivate a contact.
 
 ## Verification
 
-Run the module tests using `--test-tags=/helpdesk_contract_lookup`. The
+Run the module tests using `--test-tags=/odoo_callinfo,/helpdesk_contract_lookup`. The
 `TestLookupMail` suite exercises the native incoming-mail pipeline with a mocked
 ERP, including replies, ambiguous partner matches and failed imports.
+Contract tests cover on-demand identity, refresh auditing, historical ownership,
+access rules, concurrent-creation retry and migration idempotency. Client method
+tests cover both ticket entry points, default isolation, duplicate clicks,
+preparation failure and history refresh after closing the form.

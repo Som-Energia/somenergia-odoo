@@ -17,6 +17,9 @@
                         <field name="name" string="Resum trucada"/>
                         <field name="som_caller_name" string="Persona" readonly="1"/>
                         <field name="som_contract_name" string="Contracte" readonly="1"/>
+                        <field name="som_erp_contract_id" readonly="1"
+                            groups="odoo_callinfo.group_erp_contract_user"
+                            attrs="{'invisible': [('som_erp_contract_id', '=', False)]}"/>
                         <field name="som_phone" string="Telèfon" readonly="1"/>
                         <field name="som_category_ids" string="Categories" widget="many2many_tags" domain="[('som_level', '=', 3)]" options="{'color_field': 'som_family_color'}"/>
                         <field name="priority" string="Prioritat"/>
