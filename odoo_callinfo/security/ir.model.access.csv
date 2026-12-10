@@ -1,2 +1,4 @@
 id,name,model_id/id,group_id/id,perm_read,perm_write,perm_create,perm_unlink
 access_product_category_callinfo_manager,product.category.callinfo.manager,model_product_category,odoo_callinfo.som_group_callinfo_manager,1,1,1,1
+access_erp_contract_reader,ERP contract reader,model_som_erp_contract,odoo_callinfo.group_erp_contract_user,1,0,0,0
+access_erp_contract_admin,ERP contract administrator,model_som_erp_contract,base.group_system,1,1,1,0

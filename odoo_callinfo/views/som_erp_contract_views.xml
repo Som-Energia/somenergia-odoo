@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_erp_contract_tree" model="ir.ui.view">
+        <field name="name">som.erp.contract.tree</field>
+        <field name="model">som.erp.contract</field>
+        <field name="arch" type="xml">
+            <tree string="ERP Contracts" create="0" delete="0">
+                <field name="name"/>
+                <field name="address"/>
+                <field name="partner_id"/>
+                <field name="erp_id" optional="hide"/>
+            </tree>
+        </field>
+    </record>
+    <record id="view_erp_contract_form" model="ir.ui.view">
+        <field name="name">som.erp.contract.form</field>
+        <field name="model">som.erp.contract</field>
+        <field name="arch" type="xml">
+            <form string="ERP Contract" create="0" edit="0" delete="0">
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_phonecalls" type="object" class="oe_stat_button" icon="fa-phone">
+                            <field name="phonecall_count" widget="statinfo" string="Phone Calls"/>
+                        </button>
+                    </div>
+                    <group>
+                        <field name="name"/>
+                        <field name="erp_id"/>
+                        <field name="address"/>
+                        <field name="partner_id" context="{'active_test': False}"/>
+                        <field name="erp_partner_id"/>
+                    </group>
+                </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids"/>
+                    <field name="message_ids"/>
+                </div>
+            </form>
+        </field>
+    </record>
+    <record id="view_erp_contract_search" model="ir.ui.view">
+        <field name="name">som.erp.contract.search</field>
+        <field name="model">som.erp.contract</field>
+        <field name="arch" type="xml">
+            <search string="ERP Contracts">
+                <field name="name"/>
+                <field name="address"/>
+                <field name="partner_id"/>
+                <field name="erp_id"/>
+            </search>
+        </field>
+    </record>
+</odoo>

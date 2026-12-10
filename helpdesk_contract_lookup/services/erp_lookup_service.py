@@ -59,14 +59,14 @@ class HelpdeskContractLookupService(models.AbstractModel):
             client, "giscedata.polissa", "read", [[contract_id]],
             {"fields": ["name", "titular", "cups"], "context": context},
         )
-        if not contracts or not contracts[0].get("titular"):
+        if not contracts or contracts[0].get("id") != contract_id or not contracts[0].get("titular"):
             raise ValidationError(_("The contract or its holder could not be found."))
         contract = contracts[0]
         holders = self._execute_kw(
             client, "res.partner", "read", [[contract["titular"][0]]],
             {"fields": ["name", "vat", "www_email", "www_phone", "www_mobile"], "context": context},
         )
-        if not holders:
+        if not holders or holders[0].get("id") != contract["titular"][0]:
             raise ValidationError(_("The contract holder could not be found."))
         address = ""
         if contract.get("cups"):
@@ -74,6 +74,8 @@ class HelpdeskContractLookupService(models.AbstractModel):
                 client, "giscedata.cups.ps", "read", [[contract["cups"][0]]],
                 {"fields": ["direccio", "id_municipi"], "context": context},
             )
+            if not cups or cups[0].get("id") != contract["cups"][0]:
+                raise ValidationError(_("The contract supply address could not be read from the ERP."))
             if cups:
                 address = ", ".join(filter(None, [
                     cups[0].get("direccio"),
@@ -87,6 +89,41 @@ class HelpdeskContractLookupService(models.AbstractModel):
                 "som_contract_address": address or False,
             },
         }
+
+    def _prepare_local_contract(self, contract_id):
+        """Resolve ERP authority before importing or refreshing any local data."""
+        data = self._get_contract_call_data(contract_id)
+        holder = data["partner"]
+        partner = self._get_or_create_odoo_partner(
+            holder["id"], holder.get("name"), holder.get("vat"), holder.get("www_email"),
+            holder.get("www_phone") or holder.get("www_mobile"),
+        )
+        values = data["contract_values"]
+        contract = self.env["som.erp.contract"]._get_or_create_reference(
+            contract_id, values["som_contract_name"], values["som_contract_address"],
+        )
+        contract._refresh_from_erp(
+            values["som_contract_name"], values["som_contract_address"], partner,
+        )
+        return partner, contract, data
+
+    def _prepare_ticket_contact(self, partner_id):
+        self._check_helpdesk_access()
+        if type(partner_id) is not int or partner_id <= 0:
+            raise ValidationError(_("A positive integer partner_id is required."))
+        # Unlike descriptive card values, the ERP response is authoritative.
+        holders = self._execute_kw(
+            self._get_erp_client(), "res.partner", "read", [[partner_id]],
+            {"fields": ["name", "vat", "www_email", "www_phone", "www_mobile"],
+             "context": {"active_test": False}},
+        )
+        if not holders or holders[0].get("id") != partner_id:
+            raise ValidationError(_("The contact could not be found in the ERP."))
+        holder = holders[0]
+        return self._get_or_create_odoo_partner(
+            partner_id, holder.get("name"), holder.get("vat"), holder.get("www_email"),
+            holder.get("www_phone") or holder.get("www_mobile"),
+        )
 
     def _partner_from_sender_email(self, email):
         """Find address candidates, then require one matching computed www_email."""

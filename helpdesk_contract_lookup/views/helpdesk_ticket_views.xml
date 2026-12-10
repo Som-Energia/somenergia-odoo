@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_helpdesk_ticket_erp_contract" model="ir.ui.view">
+        <field name="name">helpdesk.ticket.form.erp.contract</field>
+        <field name="model">helpdesk.ticket</field>
+        <field name="inherit_id" ref="helpdesk_mgmt.ticket_view_form"/>
+        <field name="arch" type="xml">
+            <field name="partner_id" position="after">
+                <field name="som_erp_contract_id"
+                    domain="[('partner_id', '!=', False)]"
+                    options="{'no_create': True, 'no_create_edit': True}"
+                    groups="odoo_callinfo.group_erp_contract_user"/>
+            </field>
+        </field>
+    </record>
+    <record id="view_helpdesk_ticket_erp_contract_tree" model="ir.ui.view">
+        <field name="name">helpdesk.ticket.tree.erp.contract</field>
+        <field name="model">helpdesk.ticket</field>
+        <field name="inherit_id" ref="helpdesk_mgmt.ticket_view_tree"/>
+        <field name="arch" type="xml">
+            <field name="partner_id" position="after">
+                <field name="som_erp_contract_id" optional="hide" groups="odoo_callinfo.group_erp_contract_user"/>
+            </field>
+        </field>
+    </record>
+    <record id="view_erp_contract_form_helpdesk" model="ir.ui.view">
+        <field name="name">som.erp.contract.form.helpdesk</field>
+        <field name="model">som.erp.contract</field>
+        <field name="inherit_id" ref="odoo_callinfo.view_erp_contract_form"/>
+        <field name="arch" type="xml">
+            <div name="button_box" position="inside">
+                <button name="action_view_tickets" type="object" class="oe_stat_button"
+                    icon="fa-ticket" groups="helpdesk_mgmt.group_helpdesk_user">
+                    <field name="ticket_count" widget="statinfo" string="Tickets"/>
+                </button>
+            </div>
+        </field>
+    </record>
+</odoo>
