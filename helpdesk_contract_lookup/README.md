@@ -134,7 +134,7 @@ three snapshot fields. Contract history follows the local relation independently
 of the assigned contact. Legacy integer IDs and number/address snapshots are
 not used as fallback identifiers for that history.
 
-**Register Incoming Call** is available at both contact and contract level.
+**Register In Call** is available at both contact and contract level.
 Both open the dedicated lookup call form. Contract registration preassigns the
 holder and contract while keeping the calling phone separate from the holder's
 contact phone. Closing a call dialog refreshes the displayed call histories

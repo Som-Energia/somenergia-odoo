@@ -70,7 +70,7 @@
                                             </a>
                                             <button
                                                 class="btn btn-sm btn-outline-primary py-0"
-                                                t-on-click="() => this.openPartnerInOdoo(partner.id, partner.name, partner.vat, partner.email, partner.primary_phone)">
+                                                t-on-click="() => this.openPartnerInOdoo(partner.id, partner.name, partner.vat, partner.email, partner.primary_phone, partner.lang)">
                                                 <i class="fa fa-user me-1"/>Open in Odoo
                                             </button>
                                             <button type="button" class="btn btn-sm btn-outline-primary py-0"
@@ -102,26 +102,27 @@
                                             <span> - </span>
                                             <span t-if="partner.member_code">Member: <t t-esc="partner.member_code"/> - </span>
                                             <span t-if="partner.vat">VAT: <t t-esc="partner.vat"/></span>
+                                            <span> - Language: <t t-esc="partner.lang_label || '—'"/></span>
                                         </div>
                                                         <div t-if="phonecallId" class="d-flex gap-2">
                                                             <button
                                                                 class="btn btn-sm btn-outline-success"
                                                                 title="Linkar trucada"
-                                                                t-on-click="() => this.linkPartnerToCall(partner.id, partner.name, partner.vat, null, partner.email, partner.primary_phone)">
+                                                                t-on-click="() => this.linkPartnerToCall(partner.id, partner.name, partner.vat, null, partner.email, partner.primary_phone, null, partner.lang)">
                                                                 <i class="fa fa-link"/> <i class="fa fa-phone"/>
                                                             </button>
                                                             <button
                                                                 class="btn btn-sm btn-success"
                                                                 title="Linkar trucada i obrir"
-                                                                t-on-click="() => this.linkPartnerToCallAndOpen(partner.id, partner.name, partner.vat, null, partner.email, partner.primary_phone)">
+                                                                t-on-click="() => this.linkPartnerToCallAndOpen(partner.id, partner.name, partner.vat, null, partner.email, partner.primary_phone, partner.lang)">
                                                                 <i class="fa fa-link"/> <i class="fa fa-phone"/> <i class="fa fa-external-link"/>
                                                             </button>
                                                         </div>
                                         <div t-else="" class="d-flex gap-2">
                                             <button
                                                 class="btn btn-sm btn-success"
-                                                t-on-click="() => this.registerIncomingCall(partner.id, partner.name, partner.vat, partner.primary_phone, partner.email)">
-                                                <i class="fa fa-phone me-1"/> Register Incoming Call
+                                                t-on-click="() => this.registerIncomingCall(partner.id, partner.name, partner.vat, partner.primary_phone, partner.email, null, partner.lang)">
+                                                <i class="fa fa-phone me-1"/> Register In Call
                                             </button>
                                         </div>
                                     </div>
@@ -154,6 +155,7 @@
                                                                     <t t-else=""><t t-esc="contract.titular || '—'"/></t>
                                                                 </span>
                                                                 <span t-if="contract.titular_phone"><strong>Phone:</strong> <t t-esc="contract.titular_phone"/></span>
+                                                                <span><strong>Language:</strong> <t t-esc="contract.titular_lang_label || '—'"/></span>
                                                                 <span><strong>Tarifa:</strong> <t t-esc="contract.tarifa || '—'"/></span>
                                                                 <span><strong>IBAN:</strong> <t t-esc="contract.iban || '—'"/></span>
                                                                 <span><strong>Start:</strong> <t t-esc="contract.start_date || '—'"/></span>
@@ -201,7 +203,7 @@
                                                                 </t>
                                                                 <button t-else="" type="button" class="btn btn-sm btn-success"
                                                                     t-on-click="() => this.registerContractCall(partner, contract)">
-                                                                    <i class="fa fa-phone me-1"/>Register Incoming Call
+                                                                    <i class="fa fa-phone me-1"/>Register In Call
                                                                 </button>
                                                                 <button
                                                                     type="button" class="btn btn-sm btn-outline-primary"

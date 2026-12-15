@@ -117,7 +117,7 @@ class ContractLookupAction extends Component {
         });
     }
 
-    async linkPartnerToCall(partnerId, partnerName, partnerVat, contractName, partnerEmail, partnerPhone, contractId = null) {
+    async linkPartnerToCall(partnerId, partnerName, partnerVat, contractName, partnerEmail, partnerPhone, contractId = null, partnerLang = null) {
         try {
             const response = await this.rpc("/helpdesk_contract_lookup/link_partner_to_call", {
                 phonecall_id: this.phonecallId,
@@ -126,6 +126,7 @@ class ContractLookupAction extends Component {
                 partner_vat: partnerVat,
                 partner_email: partnerEmail,
                 partner_phone: partnerPhone,
+                partner_lang: partnerLang,
                 contract_name: contractName || null,
                 ...(contractId !== null ? { contract_id: contractId } : {}),
             });
@@ -159,9 +160,9 @@ class ContractLookupAction extends Component {
         return Promise.all(pending);
     }
 
-    async linkPartnerToCallAndOpen(partnerId, partnerName, partnerVat, contractName, partnerEmail, partnerPhone) {
+    async linkPartnerToCallAndOpen(partnerId, partnerName, partnerVat, contractName, partnerEmail, partnerPhone, partnerLang = null) {
         const linked = await this.linkPartnerToCall(
-            partnerId, partnerName, partnerVat, contractName, partnerEmail, partnerPhone
+            partnerId, partnerName, partnerVat, contractName, partnerEmail, partnerPhone, null, partnerLang
         );
         if (linked) {
             this.openPhonecall(partnerId);
@@ -221,7 +222,7 @@ class ContractLookupAction extends Component {
         }
     }
 
-    async openPartnerInOdoo(partnerId, partnerName, partnerVat, partnerEmail, partnerPhone) {
+    async openPartnerInOdoo(partnerId, partnerName, partnerVat, partnerEmail, partnerPhone, partnerLang = null) {
         try {
             const response = await this.rpc("/helpdesk_contract_lookup/open_partner_in_odoo", {
                 partner_id: partnerId,
@@ -229,6 +230,7 @@ class ContractLookupAction extends Component {
                 partner_vat: partnerVat,
                 partner_email: partnerEmail,
                 partner_phone: partnerPhone,
+                partner_lang: partnerLang,
             });
             this.action.doAction(
                 {
@@ -251,7 +253,7 @@ class ContractLookupAction extends Component {
         }
     }
 
-    async registerIncomingCall(partnerId, partnerName, partnerVat, partnerPhone, partnerEmail, contractId = null) {
+    async registerIncomingCall(partnerId, partnerName, partnerVat, partnerPhone, partnerEmail, contractId = null, partnerLang = null) {
         try {
             const response = await this.rpc("/helpdesk_contract_lookup/register_incoming_call", {
                 partner_id: partnerId,
@@ -259,6 +261,7 @@ class ContractLookupAction extends Component {
                 partner_vat: partnerVat,
                 partner_phone: partnerPhone,
                 partner_email: partnerEmail,
+                partner_lang: partnerLang,
                 ...(contractId !== null ? { contract_id: contractId } : {}),
             });
             this.reloadPartnerTickets(partnerId);

@@ -309,12 +309,13 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
                 partner_email: "lookup@example.com",
                 partner_phone: "900000001",
                 contract_name: "C005",
+                partner_lang: "ca_ES",
             });
             return deferred;
         };
 
         const linking = lookup.linkPartnerToCallAndOpen(
-            42, "Example", false, "C005", "lookup@example.com", "900000001"
+            42, "Example", false, "C005", "lookup@example.com", "900000001", "ca_ES"
         );
         assert.strictEqual(actions.length, 0, "The call stays closed while linking is pending");
         deferred.resolve({ status: "ok" });
@@ -352,10 +353,13 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
             assert.deepEqual(params, {
                 partner_id: 42, partner_name: "Example", partner_vat: false,
                 partner_email: "lookup@example.com", partner_phone: "900000001",
+                partner_lang: "es_ES",
             });
             return { odoo_partner_id: 84 };
         };
-        await lookup.openPartnerInOdoo(42, "Example", false, "lookup@example.com", "900000001");
+        await lookup.openPartnerInOdoo(
+            42, "Example", false, "lookup@example.com", "900000001", "es_ES"
+        );
         assert.strictEqual(actions[0].res_id, 84);
     });
 
@@ -369,10 +373,13 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
             assert.deepEqual(params, {
                 partner_id: 42, partner_name: "Example", partner_vat: false,
                 partner_email: "lookup@example.com", partner_phone: "900000001",
+                partner_lang: "ca_ES",
             });
             return { phonecall_id: 85 };
         };
-        await lookup.registerIncomingCall(42, "Example", false, "900000001", "lookup@example.com");
+        await lookup.registerIncomingCall(
+            42, "Example", false, "900000001", "lookup@example.com", null, "ca_ES"
+        );
         assert.strictEqual(actions[0].res_id, 85);
         assert.deepEqual(actions[0].views, [[456, "form"]], "Registration uses the dedicated lookup form");
         assert.strictEqual(lookup.state.ticketsByPartner[42], undefined);

@@ -17,10 +17,11 @@ class HelpdeskContractLookupController(http.Controller):
             raise AccessError("You do not have access to Contract Lookup.")
 
     def _get_or_create_odoo_partner(
-        self, partner_id, partner_name, partner_vat, partner_email=None, partner_phone=None
+        self, partner_id, partner_name, partner_vat, partner_email=None, partner_phone=None,
+        partner_lang=None,
     ):
         return request.env["helpdesk.contract.lookup.service"]._get_or_create_odoo_partner(
-            partner_id, partner_name, partner_vat, partner_email, partner_phone
+            partner_id, partner_name, partner_vat, partner_email, partner_phone, partner_lang
         )
 
     @http.route(
@@ -81,7 +82,7 @@ class HelpdeskContractLookupController(http.Controller):
 
     def _call_partner_values(
         self, partner_id, partner_name, partner_vat, partner_email, partner_phone,
-        contract_id=None, contract_name=None,
+        contract_id=None, contract_name=None, partner_lang=None,
     ):
         contract_values = {
             "som_erp_contract_id": False,
@@ -102,7 +103,7 @@ class HelpdeskContractLookupController(http.Controller):
             raise ValidationError("partner_id is required.")
         if contract_id is None:
             partner = self._get_or_create_odoo_partner(
-                partner_id, partner_name, partner_vat, partner_email, partner_phone
+                partner_id, partner_name, partner_vat, partner_email, partner_phone, partner_lang
             )
         return {
             **contract_values,
@@ -121,7 +122,8 @@ class HelpdeskContractLookupController(http.Controller):
     )
     def link_partner_to_call(
             self, phonecall_id=None, partner_id=None, partner_name=None, partner_vat=None,
-            contract_name=None, partner_email=None, partner_phone=None, contract_id=None):
+            contract_name=None, partner_email=None, partner_phone=None, contract_id=None,
+            partner_lang=None):
         self._check_access()
         if not phonecall_id or (not partner_id and contract_id is None):
             raise ValidationError("phonecall_id and partner_id are required.")
@@ -133,7 +135,7 @@ class HelpdeskContractLookupController(http.Controller):
 
         values = self._call_partner_values(
             partner_id, partner_name, partner_vat, partner_email, partner_phone,
-            contract_id, contract_name,
+            contract_id, contract_name, partner_lang,
         )
         # Helpdesk agents may link other agents' visible calls without a sales role.
         phonecall.sudo().write(values)
@@ -172,14 +174,15 @@ class HelpdeskContractLookupController(http.Controller):
         csrf=False,
     )
     def open_partner_in_odoo(
-        self, partner_id=None, partner_name=None, partner_vat=None, partner_email=None, partner_phone=None
+        self, partner_id=None, partner_name=None, partner_vat=None, partner_email=None, partner_phone=None,
+        partner_lang=None,
     ):
         self._check_access()
         if not partner_id:
             raise ValidationError("partner_id is required.")
 
         odoo_partner = self._get_or_create_odoo_partner(
-            partner_id, partner_name, partner_vat, partner_email, partner_phone
+            partner_id, partner_name, partner_vat, partner_email, partner_phone, partner_lang
         )
         if not odoo_partner:
             raise UserError("Could not resolve Odoo partner.")
@@ -195,7 +198,7 @@ class HelpdeskContractLookupController(http.Controller):
     )
     def register_incoming_call(
         self, partner_id=None, partner_name=None, partner_vat=None, partner_phone=None, partner_email=None,
-        contract_id=None,
+        contract_id=None, partner_lang=None,
     ):
         self._check_access()
         if not partner_id and contract_id is None:
@@ -203,6 +206,7 @@ class HelpdeskContractLookupController(http.Controller):
 
         values = self._call_partner_values(
             partner_id, partner_name, partner_vat, partner_email, partner_phone, contract_id,
+            partner_lang=partner_lang,
         )
         display_name = partner_phone or values["som_caller_name"] or values["som_caller_erp_id"]
         values.update({
