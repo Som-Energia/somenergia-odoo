@@ -166,6 +166,7 @@ class TestLookupService(TransactionCase):
     def test_partner_summary_groups_contracts_and_deduplicates_phones(self):
         partner_model = self.erp_model("res.partner", records=[{
             "id": 42, "name": "Example", "www_phone": "900000000", "www_mobile": "900000000",
+            "lang": "ca_ES",
             "www_municipi": [1, {"name": "Girona"}], "empowering_token": "test-token",
         }])
         self.erp_model("giscedata.polissa", [5], [{
@@ -184,13 +185,16 @@ class TestLookupService(TransactionCase):
         self.assertEqual(partner["contracts"][0]["contract_url"], "https://erp.example.test/contract/5")
         self.assertFalse(partner["contracts"][0]["active"])
         self.assertEqual(partner["contracts"][0]["titular_phone"], "900000000")
+        self.assertEqual(partner["lang"], "ca_ES")
+        self.assertEqual(partner["lang_label"], "Català")
+        self.assertEqual(partner["contracts"][0]["titular_lang_label"], "Català")
         partner_model.read.assert_called_once()
 
     def test_partner_summary_batches_holder_phones_without_using_card_phone(self):
         records = {
-            42: {"id": 42, "name": "Payer", "www_phone": "900000000"},
-            43: {"id": 43, "www_phone": "900000001", "www_mobile": "600000001"},
-            44: {"id": 44, "www_phone": False, "www_mobile": "600000002"},
+            42: {"id": 42, "name": "Payer", "www_phone": "900000000", "lang": "ca_ES"},
+            43: {"id": 43, "www_phone": "900000001", "www_mobile": "600000001", "lang": "es_ES"},
+            44: {"id": 44, "www_phone": False, "www_mobile": "600000002", "lang": "fr_FR"},
             45: {"id": 45, "www_phone": False, "www_mobile": False},
         }
         partners = self.erp_model("res.partner")
@@ -207,10 +211,13 @@ class TestLookupService(TransactionCase):
         self.assertEqual([contract["titular_phone"] for contract in summary["contracts"]], [
             "900000001", "900000001", "600000002", "", "", "", "900000000",
         ])
+        self.assertEqual([contract["titular_lang_label"] for contract in summary["contracts"]], [
+            "Español", "Español", "fr_FR", "", "", "", "Català",
+        ])
         self.assertEqual(partners.read.call_count, 2)
         self.assertEqual(partners.read.call_args.args, ([43, 44, 45, 46],))
         self.assertEqual(partners.read.call_args.kwargs, {
-            "fields": ["www_phone", "www_mobile"], "context": {"active_test": False},
+            "fields": ["www_phone", "www_mobile", "lang"], "context": {"active_test": False},
         })
 
     def test_contract_holder_url_uses_holder_id_and_configured_template(self):

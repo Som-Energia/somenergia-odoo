@@ -47,12 +47,15 @@ class TestLookupMail(TransactionCase):
         return self.env["helpdesk.ticket"].browse(ticket_id)
 
     def test_new_email_imports_partner_and_sets_message_author(self):
+        language = self.env["res.lang"].search([("active", "=", True)], limit=1)
+        self.erp_partners.read.return_value[0]["lang"] = language.code
         ticket = self.receive(sender="ERP sender <LOOKUP-MAIL@example.com>")
         partner = ticket.partner_id
         self.assertEqual(partner.som_erp_id, 987654600)
         self.assertEqual(partner.name, "ERP sender")
         self.assertEqual(partner.email, "lookup-mail@example.com")
         self.assertEqual(partner.phone, "600000001")
+        self.assertEqual(partner.lang, language.code)
         message = ticket.message_ids.filtered(lambda m: m.message_id == "<lookup-mail-1@example.com>")
         self.assertEqual(message.author_id, partner)
         self.addresses.search.assert_called_once_with(
@@ -62,7 +65,7 @@ class TestLookupMail(TransactionCase):
             [101], fields=["email", "partner_id"], context={"active_test": False},
         )
         self.erp_partners.read.assert_called_once_with(
-            [987654600], fields=["name", "vat", "www_email", "www_phone", "www_mobile"],
+            [987654600], fields=["name", "vat", "www_email", "www_phone", "www_mobile", "lang"],
             context={"active_test": False},
         )
         self.erp_partners.search.assert_not_called()

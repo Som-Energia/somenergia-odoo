@@ -159,6 +159,34 @@ class TestLookupErpContract(TransactionCase):
         with self.assertRaises(ValidationError):
             self.service._prepare_ticket_contact(456710)
 
+    def test_new_contact_language_and_existing_contact_preservation(self):
+        language = self.env["res.lang"].search([("active", "=", True)], limit=1)
+        self.assertTrue(language)
+        self.erp["res.partner"].read.return_value[0]["lang"] = language.code
+        partner = self.service._prepare_ticket_contact(456710)
+        self.assertEqual(partner.lang, language.code)
+        partner.write({"active": False, "lang": False})
+        again = self.service._prepare_ticket_contact(456710)
+        self.assertEqual(again, partner)
+        self.assertFalse(again.lang)
+        self.assertFalse(again.active)
+
+    def test_contract_holder_language(self):
+        language = self.env["res.lang"].search([("active", "=", True)], limit=1)
+        self.erp["res.partner"].read.return_value[0]["lang"] = language.code
+        partner, _contract, _data = self.service._prepare_local_contract(456700)
+        self.assertEqual(partner.lang, language.code)
+
+    def test_unavailable_or_missing_language_uses_default(self):
+        for index, code in enumerate(("invalid_language_code", False)):
+            with self.subTest(code=code):
+                partner_id = 456800 + index
+                expected = self.env["res.partner"].sudo().default_get(["lang"]).get("lang") or False
+                partner = self.service._get_or_create_odoo_partner(
+                    partner_id, "New contact", False, partner_lang=code,
+                )
+                self.assertEqual(partner.lang or False, expected)
+
     def test_native_ticket_form_prepares_defaults_without_creating_until_save(self):
         holder, contract, _data = self.service._prepare_local_contract(456700)
         tickets = self.env["helpdesk.ticket"].with_user(self.agent).with_context(

@@ -25,12 +25,17 @@ class HelpdeskContractLookupService(models.AbstractModel):
         "all",
     }
 
+    @staticmethod
+    def _language_label(code):
+        return {"ca_ES": "Català", "es_ES": "Español"}.get(code, code or "")
+
     def _check_helpdesk_access(self):
         if not self.env.user.has_group("helpdesk_mgmt.group_helpdesk_user"):
             raise AccessError(_("You do not have access to Contract Lookup."))
 
     def _get_or_create_odoo_partner(
-        self, partner_id, partner_name, partner_vat, partner_email=None, partner_phone=None
+        self, partner_id, partner_name, partner_vat, partner_email=None, partner_phone=None,
+        partner_lang=None,
     ):
         # Private entry point shared by authorized HTTP routes and the mail gateway.
         partners = self.env["res.partner"].sudo().with_context(active_test=False)
@@ -38,14 +43,19 @@ class HelpdeskContractLookupService(models.AbstractModel):
         if not partner:
             if not isinstance(partner_name, str) or not partner_name.strip():
                 raise ValidationError(_("A partner name is required to create a new contact."))
-            partner = partners.create({
+            values = {
                 "name": partner_name.strip(),
                 "vat": partner_vat,
                 "email": partner_email or False,
                 "phone": partner_phone or False,
                 "som_erp_id": partner_id,
                 "type": "contact",
-            })
+            }
+            if isinstance(partner_lang, str) and self.env["res.lang"].sudo().search(
+                [("code", "=", partner_lang), ("active", "=", True)], limit=1
+            ):
+                values["lang"] = partner_lang
+            partner = partners.create(values)
         return partner
 
     def _get_contract_call_data(self, contract_id):
@@ -64,7 +74,7 @@ class HelpdeskContractLookupService(models.AbstractModel):
         contract = contracts[0]
         holders = self._execute_kw(
             client, "res.partner", "read", [[contract["titular"][0]]],
-            {"fields": ["name", "vat", "www_email", "www_phone", "www_mobile"], "context": context},
+            {"fields": ["name", "vat", "www_email", "www_phone", "www_mobile", "lang"], "context": context},
         )
         if not holders or holders[0].get("id") != contract["titular"][0]:
             raise ValidationError(_("The contract holder could not be found."))
@@ -96,7 +106,7 @@ class HelpdeskContractLookupService(models.AbstractModel):
         holder = data["partner"]
         partner = self._get_or_create_odoo_partner(
             holder["id"], holder.get("name"), holder.get("vat"), holder.get("www_email"),
-            holder.get("www_phone") or holder.get("www_mobile"),
+            holder.get("www_phone") or holder.get("www_mobile"), holder.get("lang"),
         )
         values = data["contract_values"]
         contract = self.env["som.erp.contract"]._get_or_create_reference(
@@ -114,7 +124,7 @@ class HelpdeskContractLookupService(models.AbstractModel):
         # Unlike descriptive card values, the ERP response is authoritative.
         holders = self._execute_kw(
             self._get_erp_client(), "res.partner", "read", [[partner_id]],
-            {"fields": ["name", "vat", "www_email", "www_phone", "www_mobile"],
+            {"fields": ["name", "vat", "www_email", "www_phone", "www_mobile", "lang"],
              "context": {"active_test": False}},
         )
         if not holders or holders[0].get("id") != partner_id:
@@ -122,7 +132,7 @@ class HelpdeskContractLookupService(models.AbstractModel):
         holder = holders[0]
         return self._get_or_create_odoo_partner(
             partner_id, holder.get("name"), holder.get("vat"), holder.get("www_email"),
-            holder.get("www_phone") or holder.get("www_mobile"),
+            holder.get("www_phone") or holder.get("www_mobile"), holder.get("lang"),
         )
 
     def _partner_from_sender_email(self, email):
@@ -155,7 +165,7 @@ class HelpdeskContractLookupService(models.AbstractModel):
             return self.env["res.partner"]
         records = self._execute_kw(
             client, "res.partner", "read", [sorted(partner_ids)],
-            {"fields": ["name", "vat", "www_email", "www_phone", "www_mobile"], "context": context},
+            {"fields": ["name", "vat", "www_email", "www_phone", "www_mobile", "lang"], "context": context},
         )
         matches = [
             partner for partner in records
@@ -167,6 +177,7 @@ class HelpdeskContractLookupService(models.AbstractModel):
         return self._get_or_create_odoo_partner(
             partner["id"], partner.get("name"), partner.get("vat"),
             partner.get("www_email"), partner.get("www_phone") or partner.get("www_mobile"),
+            partner.get("lang"),
         )
 
     def _get_param(self, key, default=False):
@@ -422,7 +433,7 @@ class HelpdeskContractLookupService(models.AbstractModel):
         if missing_holder_ids:
             holders = self._execute_kw(
                 client, "res.partner", "read", [missing_holder_ids],
-                {"fields": ["www_phone", "www_mobile"], "context": {"active_test": False}},
+                {"fields": ["www_phone", "www_mobile", "lang"], "context": {"active_test": False}},
             )
             holders_by_id.update({holder["id"]: holder for holder in holders})
 
@@ -465,6 +476,7 @@ class HelpdeskContractLookupService(models.AbstractModel):
                 "titular_url": self._build_erp_partner_url(contract["titular"][0])
                 if contract.get("titular") else "",
                 "titular_phone": holder.get("www_phone") or holder.get("www_mobile") or "",
+                "titular_lang_label": self._language_label(holder.get("lang")),
                 "tarifa": (contract.get("tarifa") or [False, ""])[1],
                 "iban": (contract.get("bank") or [False, ""])[1],
                 "start_date": contract.get("data_alta") or "",
@@ -499,6 +511,7 @@ class HelpdeskContractLookupService(models.AbstractModel):
                     "ov": bool(partner.get("empowering_token")),
                     "erp_url": self._build_erp_partner_url(partner_id),
                     "lang": partner.get("lang") or "",
+                    "lang_label": self._language_label(partner.get("lang")),
                     "comment": partner.get("comment") or "",
                     "contracts": sorted(
                         partner_contracts.get(partner_id, {}).values(),
