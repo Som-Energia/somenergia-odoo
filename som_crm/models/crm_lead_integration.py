@@ -45,6 +45,9 @@ class CRMLeadIntegration(models.Model):
         'res.users', string='Receiving salespeople',
         domain=[('share', '=', False), ('active', '=', True)],
     )
+    tag_ids = fields.Many2many(
+        'crm.tag', string='Lead tags',
+    )
     create_initial_activity = fields.Boolean(default=True)
     api_key_selector = fields.Char(
         copy=False, index=True, groups='base.group_system', readonly=True,
@@ -244,6 +247,7 @@ class CRMLeadIntegration(models.Model):
             'name': values['contact_name'], 'type': 'opportunity', 'user_id': False,
             'company_id': self.env.company.id, 'team_id': self.team_id.id,
             'stage_id': self.stage_id.id,
+            'tag_ids': [(6, 0, self.tag_ids.ids)],
             'som_channel': self.env.ref('som_crm.som_medium_collaborators').id,
             'som_lead_integration_id': self.id,
             'id_external_lead': data['id_external_lead'],

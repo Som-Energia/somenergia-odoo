@@ -151,6 +151,27 @@ class TestCollaboratorIntake(CollaboratorIntakeFixture, TransactionCase):
         self.assertEqual(lead.activity_ids.user_id, self.salesperson)
         self.assertTrue(any('&lt;script&gt;' in message.body for message in lead.message_ids))
 
+    def test_configured_tags_are_applied_only_to_new_leads(self):
+        first_tag, second_tag, third_tag = self.env['crm.tag'].create([
+            {'name': 'Collaborator first tag'},
+            {'name': 'Collaborator second tag'},
+            {'name': 'Collaborator third tag'},
+        ])
+        self.integration.tag_ids = first_tag | second_tag
+
+        lead, created = self._receive()
+        self.assertTrue(created)
+        self.assertEqual(lead.tag_ids, first_tag | second_tag)
+
+        self.integration.tag_ids = third_tag
+        repeated, created = self._receive()
+        self.assertFalse(created)
+        self.assertEqual(repeated.tag_ids, first_tag | second_tag)
+
+        new_lead, created = self._receive(id_external_lead='new-tagged-lead')
+        self.assertTrue(created)
+        self.assertEqual(new_lead.tag_ids, third_tag)
+
     def test_original_request_payload_is_recorded_safely_in_chatter(self):
         payload = self._payload(
             id_external_lead='  audit-0001  ',

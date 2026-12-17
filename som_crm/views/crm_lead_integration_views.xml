@@ -11,6 +11,7 @@
                 <field name="enabled"/>
                 <field name="team_id"/>
                 <field name="salesperson_ids" widget="many2many_tags"/>
+                <field name="tag_ids" widget="many2many_tags"/>
             </tree>
         </field>
     </record>
@@ -38,6 +39,7 @@
                             <field name="team_id"/>
                             <field name="stage_id" domain="[('is_won', '=', False), '|', ('team_id', '=', False), ('team_id', '=', team_id)]"/>
                             <field name="salesperson_ids" widget="many2many_tags"/>
+                            <field name="tag_ids" widget="many2many_tags"/>
                             <field name="create_initial_activity"/>
                         </group>
                     </group>
