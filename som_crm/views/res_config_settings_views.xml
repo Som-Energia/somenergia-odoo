@@ -8,6 +8,16 @@
 
                 <div class="col-12 col-lg-6 o_setting_box">
                     <div class="o_setting_left_pane">
+                        <field name="som_crm_collaborator_intake_enabled"/>
+                    </div>
+                    <div class="o_setting_right_pane">
+                        <label for="som_crm_collaborator_intake_enabled"/>
+                        <div class="text-muted">Enable the collaborator API globally. The web API is independent.</div>
+                    </div>
+                </div>
+
+                <div class="col-12 col-lg-6 o_setting_box">
+                    <div class="o_setting_left_pane">
                         <field name="som_ff_send_lead_confirmation_email" />
                     </div>
                     <div class="o_setting_right_pane">
@@ -37,6 +47,18 @@
                     <div class="o_setting_right_pane">
                         <label for="som_crm_daily_won_leads_target" />
                         <div class="text-muted">Target lead daily conversion</div>
+                    </div>
+                </div>
+
+                <div class="col-12 col-lg-6 o_setting_box">
+                    <div class="o_setting_left_pane">
+                        <field name="som_crm_erp_contract_match_days" min="0" />
+                    </div>
+                    <div class="o_setting_right_pane">
+                        <label for="som_crm_erp_contract_match_days" />
+                        <div class="text-muted">
+                            Dies abans o després de hui per cercar contractacions a l'ERP
+                        </div>
                     </div>
                 </div>
 

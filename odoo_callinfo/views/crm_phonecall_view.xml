@@ -17,6 +17,7 @@
                 <field name="som_caller_name" optional="hide"/>
                 <field name="som_caller_vat" optional="hide"/>
                 <field name="som_contract_erp_id" optional="hide"/>
+                <field name="som_erp_contract_id" optional="hide" groups="odoo_callinfo.group_erp_contract_user"/>
                 <field name="som_contract_name" optional="show"/>
                 <field name="som_contract_address" optional="show"/>
             </xpath>
@@ -78,6 +79,7 @@
                 <field name="som_caller_name"/>
                 <field name="som_caller_vat"/>
                 <field name="som_contract_erp_id"/>
+                <field name="som_erp_contract_id" readonly="1" groups="odoo_callinfo.group_erp_contract_user"/>
                 <field name="som_contract_name"/>
                 <field name="som_contract_address"/>
             </xpath>

@@ -69,10 +69,12 @@ class TestCrmLeadFetchmail(TransactionCase):
                 (6, 0, [cls.env.ref("sales_team.group_sale_salesman_all_leads").id])
             ],
         })
+        cls.team_user.action_create_employee()
 
         # Team with members
         cls.sales_team.write({
             'crm_team_member_ids': [
+                (5, 0, 0),
                 (0, 0, {'user_id': cls.sales_user.id}),
                 (0, 0, {'user_id': cls.team_user.id}),
             ],
@@ -102,6 +104,7 @@ class TestCrmLeadFetchmail(TransactionCase):
 
         # --- Asserts ---
         self.assertTrue(lead.user_id, "The lead should have a user assigned.")
+        self.assertEqual(lead.user_id, self.team_user)
         self.assertNotEqual(lead.user_id, self.sales_user,
                          "The lead should not have the team leader user assigned.")
         self.assertEqual(lead.som_channel, self.webform_medium,
@@ -176,7 +179,10 @@ class TestCrmLeadFetchmail(TransactionCase):
         """
         Test that the creation process does not raise an error if the ref'd records are not found.
         """
-        self.sales_team.unlink()
+        self.env['ir.model.data'].search([
+            ('module', '=', 'sales_team'),
+            ('name', '=', 'team_sales_department'),
+        ]).unlink()
         lead = self.env['crm.lead'].with_context(**self.fetchmail_context).create({
             'name': 'Lead with missing config',
             'type': 'opportunity',
