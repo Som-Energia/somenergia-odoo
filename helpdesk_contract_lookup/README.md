@@ -39,6 +39,18 @@ This behavior uses the existing ERP connection settings and applies only during
 the ERP or change the ticket contact, including tickets initially left unlinked.
 Standard Odoo routing through `References` and `In-Reply-To` is unchanged.
 
+## Select ERP records on a ticket
+
+On a new or existing ticket, type in **Contact** or **ERP Contract** to search
+local records, or click the magnifying glass to search the ERP in Contacte 360.
+The contract selector starts with the ticket contact's search criteria described
+above. Without a contact it opens empty. You can change the search at any time.
+
+Click **Select** to reuse or import the record. Selecting a contract fills in
+its holder, even when the search matched someone else. Changing the contact
+clears an incompatible contract. Cancelling leaves the form unchanged.
+Neither action saves the ticket. Imported records remain if you discard the draft.
+
 ## Create tickets from lookup
 
 **Create Ticket** is available on both the person card and each contract:
