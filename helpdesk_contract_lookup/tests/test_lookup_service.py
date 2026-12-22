@@ -372,6 +372,20 @@ class TestLookupService(TransactionCase):
         partner.vat = False
         self.assertFalse(partner.action_open_contract_lookup()["params"]["auto_search"])
 
+    def test_all_search_matches_email_only_on_partner_addresses(self):
+        email = "lookup@example.test"
+        address = self.erp_model("res.partner.address", records=[{"partner_id": [42, "Example"]}])
+        address.search.side_effect = lambda domain: [1] if domain == [("email", "ilike", email)] else []
+        partner = self.erp_model("res.partner", records=[{"id": 42, "name": "Example"}])
+        self.erp_model("giscedata.polissa")
+
+        result = self.service.search("all", email, limit=5)
+
+        self.assertEqual([row["id"] for row in result["partners"]], [42])
+        partner.search.assert_called_once_with([
+            "|", "|", ("name", "ilike", email), ("vat", "ilike", email), ("ref", "ilike", email),
+        ], limit=5)
+
     def test_all_search_combines_partner_and_contract_matches(self):
         self.erp_model("res.partner.address", [1], [{"partner_id": [42, "Example"]}])
         self.erp_model("res.partner", [42], [{"id": 42, "name": "Example"}])
