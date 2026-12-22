@@ -112,9 +112,9 @@ linked. They remain available through their assigned contact's call history.
 ## Contract phone calls
 
 Click a contract row or focus it with the keyboard to filter the right-hand
-**Phone calls** panel by that contract. Hovering does not change the selection.
+**Phone calls** and **Tickets** tabs by that contract. Hovering does not change the selection.
 The selected row and contract number identify the active filter; **All partner
-calls** restores the contact's history. The **Tickets** tab remains partner-scoped.
+history** restores the contact's history on both tabs.
 The holder's phone appears beside their name, using ERP `www_phone` or falling
 back to `www_mobile`; it is omitted when neither is available. Missing holder
 phone data is fetched in one batch rather than once per contract.
@@ -154,7 +154,9 @@ the contact's cached list and refreshes the count. The list reloads immediately
 only if **Tickets** is selected; otherwise it loads on the next tab selection.
 All tickets remain available in the lookup without pagination.
 
-Ticket scope comes from the native contact's Helpdesk button (`partner_id child_of`
+With a contract selected, the list and count use `som_erp_contract_id` regardless
+of the contact's role or whether the contact exists locally.
+Otherwise, ticket scope comes from the native contact's Helpdesk button (`partner_id child_of`
 the Odoo contact), including child contacts. Both the list and its count respect
 the current user's access rights and record rules. Native active-record filtering
 is preserved; closed stages are not excluded.

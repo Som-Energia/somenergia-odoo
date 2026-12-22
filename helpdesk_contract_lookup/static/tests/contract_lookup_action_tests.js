@@ -103,12 +103,21 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         assert.strictEqual(rowRequests, 1, "Rows load only on selection and remain cached");
     });
 
-    QUnit.test("contract selection filters calls and clearing restores partner history", async (assert) => {
+    QUnit.test("contract selection filters calls, ticket counts and ticket rows", async (assert) => {
         const requests = [];
         const contract = { contract_id: 5, number: "C005" };
         const tickets = { tickets: [{ id: 8 }], total: 1 };
         lookup.state.ticketsByPartner[42] = tickets;
         lookup.rpc = async (route, params) => {
+            if (route === "/helpdesk_contract_lookup/partner_ticket_counts") {
+                assert.deepEqual(params, { partner_ids: [42], contract_id: 5 });
+                return { counts: { 42: { total: 2 } } };
+            }
+            if (route === "/helpdesk_contract_lookup/partner_tickets") {
+                if (!params.contract_id) return tickets;
+                assert.deepEqual(params, { partner_id: 42, contract_id: 5 });
+                return { tickets: [{ id: 9 }, { id: 10 }], total: 2 };
+            }
             assert.strictEqual(route, "/helpdesk_contract_lookup/partner_phonecalls");
             requests.push(params);
             return { phonecalls: [{ id: params.contract_id || 1 }], odoo_partner_found: true };
@@ -118,25 +127,31 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         assert.deepEqual(lookup.state.phonecallsByPartner[42].phonecalls, [{ id: 5 }]);
         await lookup.selectContract(42, contract);
         assert.strictEqual(requests.length, 1, "Focus and click on the same contract do not reload");
+        assert.strictEqual(lookup.state.ticketCountsByPartner[42].total, 2);
+        assert.strictEqual(lookup.state.ticketsByPartner[42], undefined);
+        await lookup.setHistoryTab(42, "tickets");
+        assert.deepEqual(lookup.state.ticketsByPartner[42].tickets, [{ id: 9 }, { id: 10 }]);
         await lookup.selectContract(42, null);
         assert.strictEqual(lookup.state.selectedContractByPartner[42], undefined);
         assert.deepEqual(requests, [
             { partner_id: 42, contract_id: 5 }, { partner_id: 42 },
         ]);
-        assert.strictEqual(lookup.state.ticketsByPartner[42], tickets, "Contract focus does not change Tickets");
+        assert.strictEqual(lookup.state.ticketsByPartner[42], tickets);
+        assert.strictEqual(lookup.state.ticketCountsByPartner[42].total, 1);
     });
 
     for (const fails of [false, true]) {
         QUnit.test(`previous contract ${fails ? "error" : "result"} cannot replace focused history`, async (assert) => {
             const stale = makeDeferred();
             lookup.rpc = (route, params) => params.contract_id === 5 ? stale
-                : Promise.resolve({ phonecalls: [{ id: 6 }], odoo_partner_found: true });
+                : Promise.resolve({ phonecalls: [{ id: 6 }], counts: { 42: { total: 2 } }, odoo_partner_found: true });
             const previous = lookup.selectContract(42, { contract_id: 5, number: "C005" });
             await lookup.selectContract(42, { contract_id: 6, number: "C006" });
             if (fails) stale.reject(new Error("Obsolete history"));
             else stale.resolve({ phonecalls: [{ id: 5 }], odoo_partner_found: true });
             await previous;
             assert.deepEqual(lookup.state.phonecallsByPartner[42].phonecalls, [{ id: 6 }]);
+            assert.strictEqual(lookup.state.ticketCountsByPartner[42].total, 2);
             assert.strictEqual(lookup.state.loadingPhonecallsByPartner[42], false);
             assert.deepEqual(notifications, []);
         });
@@ -172,7 +187,7 @@ QUnit.module("Contract Lookup Linking", (hooks) => {
         );
         assert.strictEqual(lookup.state.linkedPartnerId, 43);
         assert.strictEqual(lookup.state.linkedContractNumber, "C005");
-        assert.deepEqual(refreshed, [42, 43]);
+        assert.deepEqual(refreshed, [42, 42, 43], "Selection refreshes the card, linking refreshes both contacts");
         assert.deepEqual(actions[0].views, [[456, "form"]]);
         assert.strictEqual(actions[0].res_id, 123);
         assert.strictEqual(notifications[0].message, 'Partner "Holder" / Contract "C005" linked to call.');

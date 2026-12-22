@@ -390,11 +390,11 @@
                                                 title="Ticket count unavailable. Open Tickets to retry."/>
                                         </button>
                                     </div>
-                                    <div t-if="state.historyTabByPartner[partner.id] !== 'tickets' and state.selectedContractByPartner[partner.id]"
+                                    <div t-if="state.selectedContractByPartner[partner.id]"
                                         class="d-flex align-items-center gap-2 mb-2 small" aria-live="polite">
                                         <span>Contract: <strong t-esc="state.selectedContractByPartner[partner.id].number"/></span>
                                         <button type="button" class="btn btn-link btn-sm p-0"
-                                            t-on-click="() => this.selectContract(partner.id, null)">All partner calls</button>
+                                            t-on-click="() => this.selectContract(partner.id, null)">All partner history</button>
                                     </div>
                                     <t t-if="state.historyTabByPartner[partner.id] !== 'tickets'">
                                     <div class="d-flex align-items-center gap-2 mb-2">
@@ -478,7 +478,7 @@
                                         </div>
                                         <t t-elif="state.ticketsByPartner[partner.id]">
                                             <t t-set="history" t-value="state.ticketsByPartner[partner.id]"/>
-                                            <div t-if="!history.odoo_partner_found" class="text-muted small fst-italic">
+                                            <div t-if="!history.odoo_partner_found and !state.selectedContractByPartner[partner.id]" class="text-muted small fst-italic">
                                                 No Odoo partner found.
                                             </div>
                                             <t t-else="">
