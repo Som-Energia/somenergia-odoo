@@ -360,17 +360,34 @@ class TestLookupService(TransactionCase):
         self.assertEqual(details["atr_cases"][0]["process"], "C1")
         self.assertIn(("state", "!=", "draft"), invoices.search.call_args.args[0])
 
-    def test_partner_action_prefers_erp_id_then_vat(self):
-        partner = self.env["res.partner"].create({"name": "Lookup test", "som_erp_id": 42})
-        self.assertEqual(partner.action_open_contract_lookup()["params"], {
-            "field": "partner_id", "value": "42", "auto_search": True,
+    def test_partner_action_uses_first_available_search_value(self):
+        partner = self.env["res.partner"].new({
+            "som_erp_id": 42,
+            "vat": "ES12345678Z",
+            "email": " lookup@example.test ",
+            "mobile": "600123456",
+            "phone": "930123456",
+            "name": "Lookup test",
         })
-        partner.with_context(no_vat_validation=True).write({"som_erp_id": False, "vat": "ES12345678Z"})
+        for source, field, value in (
+            ("som_erp_id", "partner_id", "42"),
+            ("vat", "nif", "12345678Z"),
+            ("email", "email", "lookup@example.test"),
+            ("mobile", "phone", "600123456"),
+            ("phone", "phone", "930123456"),
+            ("name", "name", "Lookup test"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(partner.action_open_contract_lookup()["params"], {
+                    "field": field, "value": value, "auto_search": True,
+                })
+            partner[source] = False
+
+        partner.vat = "ES"
+        partner.name = "   "
         self.assertEqual(partner.action_open_contract_lookup()["params"], {
-            "field": "nif", "value": "12345678Z", "auto_search": True,
+            "field": "nif", "value": "", "auto_search": False,
         })
-        partner.vat = False
-        self.assertFalse(partner.action_open_contract_lookup()["params"]["auto_search"])
 
     def test_all_search_matches_email_only_on_partner_addresses(self):
         email = "lookup@example.test"

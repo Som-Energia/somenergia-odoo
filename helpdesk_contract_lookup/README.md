@@ -4,6 +4,13 @@ Contacte 360 provides ERP contact and contract lookup for Helpdesk users.
 New tickets received through Odoo's mail gateway also resolve unknown senders
 against the ERP automatically.
 
+## Lookup from a contact
+
+The **Contacte 360** button appears first on the contact form for Helpdesk users.
+It runs one search using the first available value: ERP partner ID, VAT number
+without the `ES` prefix, email, mobile, phone, then name. Both numbers use the
+phone search. If all values are blank, the lookup opens without searching.
+
 ## Incoming ticket contact assignment
 
 1. Keep the contact identified by Odoo or explicitly supplied by the mail route.
