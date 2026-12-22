@@ -315,11 +315,10 @@ class HelpdeskContractLookupService(models.AbstractModel):
                 client,
                 "res.partner",
                 "search",
-                [["|", "|", "|",
+                [["|", "|",
                     ("name", "ilike", value),
                     ("vat", "ilike", value),
                     ("ref", "ilike", value),
-                    ("email", "ilike", value),
                 ]],
                 {"limit": limit},
             ))

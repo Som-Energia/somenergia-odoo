@@ -344,7 +344,7 @@ class ContractLookupAction extends Component {
         }
     }
 
-    async loadPartnerTicketCounts(partnerIds) {
+    async loadPartnerTicketCounts(partnerIds, contract = null) {
         const counts = this.state.ticketCountsByPartner;
         const loading = this.state.loadingTicketCountsByPartner;
         const errors = this.state.ticketCountErrorsByPartner;
@@ -358,6 +358,7 @@ class ContractLookupAction extends Component {
         try {
             const response = await this.rpc("/helpdesk_contract_lookup/partner_ticket_counts", {
                 partner_ids: ids,
+                ...(contract ? { contract_id: contract.contract_id } : {}),
             });
             for (const id of ids) {
                 if (loading[id] === requestId) counts[id] = response.counts[id];
@@ -388,8 +389,10 @@ class ContractLookupAction extends Component {
         loading[partnerId] = requestId;
         delete errors[partnerId];
         try {
+            const contract = this.state.selectedContractByPartner[partnerId];
             const response = await this.rpc("/helpdesk_contract_lookup/partner_tickets", {
                 partner_id: partnerId,
+                ...(contract ? { contract_id: contract.contract_id } : {}),
             });
             if (loading[partnerId] === requestId) {
                 results[partnerId] = response;
@@ -417,7 +420,7 @@ class ContractLookupAction extends Component {
         delete this.state.ticketCountErrorsByPartner[partnerId];
         return this.state.historyTabByPartner[partnerId] === "tickets"
             ? this.loadPartnerTickets(partnerId)
-            : this.loadPartnerTicketCounts([partnerId]);
+            : this.loadPartnerTicketCounts([partnerId], this.state.selectedContractByPartner[partnerId]);
     }
 
     formatTicketDate(value) {
@@ -442,7 +445,7 @@ class ContractLookupAction extends Component {
         } else {
             delete this.state.selectedContractByPartner[partnerId];
         }
-        return this.reloadPartnerPhonecalls(partnerId);
+        return Promise.all([this.reloadPartnerPhonecalls(partnerId), this.reloadPartnerTickets(partnerId)]);
     }
 
     reloadPartnerPhonecalls(partnerId) {

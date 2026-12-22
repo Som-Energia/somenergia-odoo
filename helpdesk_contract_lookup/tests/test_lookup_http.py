@@ -523,6 +523,23 @@ class TestLookupHttp(HttpCase):
             "partner_id": (partner or self.partner).id, **values,
         })
 
+    def test_contract_tickets_for_non_holder(self):
+        holder = self.env["res.partner"].create({"name": "Contract holder"})
+        contract = self.env["som.erp.contract"]._get_or_create_reference(5, "C005")
+        contract.partner_id = holder
+        linked = self._create_ticket(partner=holder, som_erp_contract_id=contract.id)
+        self._create_ticket(partner=holder, som_erp_contract_id=contract.id, active=False)
+        self._create_ticket(partner=holder)
+        personal = self._create_ticket()
+        self.login_agent()
+        for partner_id in (self.partner.som_erp_id, 987654399):
+            rows = self.rpc("partner_tickets", partner_id=partner_id, contract_id=5)["result"]
+            counts = self.rpc("partner_ticket_counts", partner_ids=[partner_id], contract_id=5)["result"]
+            self.assertEqual([ticket["id"] for ticket in rows["tickets"]], [linked.id])
+            self.assertEqual(counts["counts"][str(partner_id)]["total"], 1)
+        rows = self.rpc("partner_tickets", partner_id=self.partner.som_erp_id)["result"]
+        self.assertEqual([ticket["id"] for ticket in rows["tickets"]], [personal.id])
+
     def test_ticket_counts_do_not_read_ticket_rows(self):
         child = self.env["res.partner"].create({"name": "Count child", "parent_id": self.partner.id})
         self._create_ticket()
