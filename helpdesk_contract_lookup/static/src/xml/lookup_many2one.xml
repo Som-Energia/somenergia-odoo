@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="helpdesk_contract_lookup.LookupMany2One" t-inherit="web.Many2OneField"
+        t-inherit-mode="primary" owl="1">
+        <xpath expr="//div[hasclass('o_field_many2one_selection')]" position="inside">
+            <button t-if="canLookup" type="button" class="btn btn-link fa fa-search o_lookup_open"
+                title="Contacte 360" aria-label="Contacte 360" t-on-click.stop="openLookup"/>
+        </xpath>
+    </t>
+    <t t-name="helpdesk_contract_lookup.LookupDialog" owl="1">
+        <Dialog title="'Contacte 360'" size="'xl'">
+            <t t-call="helpdesk_contract_lookup.ContractLookupAction"/>
+            <t t-set-slot="footer">
+                <button type="button" class="btn btn-secondary" t-on-click="props.close">Cancel</button>
+            </t>
+        </Dialog>
+    </t>
+</templates>
