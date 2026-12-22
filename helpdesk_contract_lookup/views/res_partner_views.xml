@@ -4,6 +4,8 @@
         <field name="name">res.partner.form.helpdesk.contract.lookup</field>
         <field name="model">res.partner</field>
         <field name="inherit_id" ref="base.view_partner_form"/>
+        <!-- Insert before Calendar and CRM, which both use priority 1. -->
+        <field name="priority" eval="0"/>
         <field name="arch" type="xml">
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button

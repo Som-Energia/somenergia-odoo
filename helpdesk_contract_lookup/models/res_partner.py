@@ -7,29 +7,30 @@ class ResPartner(models.Model):
     def action_open_contract_lookup(self):
         self.ensure_one()
 
-        # Use ERP partner id if mapped, fallback to NIF
-        erp_id = getattr(self, "som_erp_id", None)
-        if erp_id:
-            return {
-                "type": "ir.actions.client",
-                "tag": "helpdesk_contract_lookup.main",
-                "params": {
-                    "field": "partner_id",
-                    "value": str(erp_id),
-                    "auto_search": True,
-                },
-            }
-
         vat_value = (self.vat or "").strip()
         if vat_value.upper().startswith("ES"):
             vat_value = vat_value[2:]
-        vat_value = vat_value.strip()
+
+        for field, raw_value in (
+            ("partner_id", self.som_erp_id),
+            ("nif", vat_value),
+            ("email", self.email),
+            ("phone", self.mobile),
+            ("phone", self.phone),
+            ("name", self.name),
+        ):
+            value = str(raw_value or "").strip()
+            if value:
+                break
+        else:
+            field, value = "nif", ""
+
         return {
             "type": "ir.actions.client",
             "tag": "helpdesk_contract_lookup.main",
             "params": {
-                "field": "nif",
-                "value": vat_value,
-                "auto_search": bool(vat_value),
+                "field": field,
+                "value": value,
+                "auto_search": bool(value),
             },
         }
