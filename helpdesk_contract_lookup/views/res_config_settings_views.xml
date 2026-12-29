@@ -37,6 +37,22 @@
                                 <field name="helpdesk_contract_lookup_erp_invoice_url_template" placeholder="Paste the ERP invoice action URL template using {res_id}"/>
                             </div>
                         </div>
+                        <div class="col-12 o_setting_box">
+                            <div class="o_setting_left_pane"/>
+                            <div class="o_setting_right_pane">
+                                <label for="helpdesk_contract_lookup_ov_user_url"/>
+                                <field name="helpdesk_contract_lookup_ov_user_url" placeholder="https://oficinavirtual.test/et/auth/user"/>
+                                <div class="text-muted">Enter the base URL without query parameters. The contact's NIF is added automatically.</div>
+                            </div>
+                        </div>
+                        <div class="col-12 o_setting_box">
+                            <div class="o_setting_left_pane"/>
+                            <div class="o_setting_right_pane">
+                                <label for="helpdesk_contract_lookup_freescout_search_url"/>
+                                <field name="helpdesk_contract_lookup_freescout_search_url" placeholder="https://freescout.test/search"/>
+                                <div class="text-muted">Enter the search URL without query parameters. The contact's email is added automatically.</div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </xpath>
