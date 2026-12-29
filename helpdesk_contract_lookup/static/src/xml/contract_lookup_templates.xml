@@ -172,15 +172,15 @@
                                                         t-att-aria-selected="isSelected ? 'true' : 'false'"
                                                         t-on-click="() => this.selectContract(partner.id, contract)"
                                                         t-on-focusin="() => this.selectContract(partner.id, contract)">
-                                                        <td t-att-class="isTerminated ? 'o-contract-warning' : ''">
-                                                            <t t-if="contract.contract_url">
-                                                                <a t-att-href="contract.contract_url" target="_blank" class="text-decoration-none">
-                                                                    <t t-esc="contract.number"/>
-                                                                </a>
-                                                            </t>
-                                                            <t t-else="">
+                                                        <td>
+                                                            <a t-if="contract.contract_url" t-att-href="contract.contract_url"
+                                                               target="_blank" class="text-decoration-none"
+                                                               t-att-class="isTerminated ? 'o-contract-warning' : ''">
                                                                 <t t-esc="contract.number"/>
-                                                            </t>
+                                                            </a>
+                                                            <span t-else="" t-att-class="isTerminated ? 'o-contract-warning' : ''">
+                                                                <t t-esc="contract.number"/>
+                                                            </span>
                                                             <span t-if="state.linkedContractNumber === contract.number" class="badge bg-success ms-1">Linked</span>
                                                         </td>
                                                         <td>

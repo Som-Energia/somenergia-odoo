@@ -253,6 +253,63 @@ class TestLookupHttp(HttpCase):
         self.assertEqual(self.env["helpdesk.ticket"].search_count([]), before)
         self.assertFalse(self.env["som.erp.contract"].search([("erp_id", "=", 5)]))
 
+    def test_terminated_contract_number_keeps_warning_color(self):
+        action = self.env.ref("helpdesk_contract_lookup.action_helpdesk_contract_lookup")
+        service = type(self.env["helpdesk.contract.lookup.service"])
+        result = {"status": "ok", "count": 1, "partners": [{
+            "id": 42, "name": "Example", "phones": [],
+            "contracts": [
+                {"contract_id": 1, "number": "C001", "state": "activa"},
+                {"contract_id": 2, "number": "C002", "state": "baixa"},
+                {"contract_id": 3, "number": "C003", "state": "baixa",
+                 "contract_url": "https://erp.example.test/contract/3"},
+            ],
+        }]}
+        with patch.object(service, "search", return_value=result), \
+                patch.object(service, "contract_details", return_value={"contracts": {}}):
+            self.browser_js(
+                f"/web#action={action.id}",
+                """
+                (async () => {
+                    const lookup = document.querySelector(".o_helpdesk_contract_lookup");
+                    const waitFor = async (selector) => {
+                        for (let i = 0; i < 100; i++) {
+                            if (lookup.querySelector(selector)) return;
+                            await new Promise(resolve => setTimeout(resolve, 50));
+                        }
+                        throw new Error("Missing " + selector);
+                    };
+                    const input = lookup.querySelector("input");
+                    input.value = "600000001";
+                    input.dispatchEvent(new Event("input", { bubbles: true }));
+                    lookup.querySelector("button.btn-primary").click();
+                    await waitFor("tr[aria-selected]");
+                    const [active, plain, linked] = lookup.querySelectorAll("tr[aria-selected]");
+                    const checkColors = () => {
+                        for (const row of [plain, linked]) {
+                            const cell = row.cells[0];
+                            const color = getComputedStyle(cell.firstElementChild || cell).color;
+                            if (color !== "rgb(161, 25, 37)") {
+                                throw new Error(`${cell.textContent.trim()} rendered in ${color}`);
+                            }
+                        }
+                    };
+                    checkColors();
+                    plain.click();
+                    await waitFor("tr[aria-selected='true']");
+                    checkColors();
+                    // Expanding the first contract moves both numbers to odd rows.
+                    active.querySelector(".btn-outline-secondary").click();
+                    await waitFor("tr:nth-child(5)[aria-selected]");
+                    checkColors();
+                    console.log("test successful");
+                })().catch(error => console.error(error.message));
+                """,
+                ready="document.querySelector('.o_helpdesk_contract_lookup input') !== null",
+                login=self.agent.login,
+                timeout=60,
+            )
+
     def test_select_contact_and_contract_on_unsaved_ticket(self):
         service = type(self.env["helpdesk.contract.lookup.service"])
         action = self.env["ir.actions.act_window"].create({
