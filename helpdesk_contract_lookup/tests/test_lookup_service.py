@@ -163,6 +163,22 @@ class TestLookupService(TransactionCase):
             [("cups.name", "ilike", "ES" + "1" * 18)], limit=10, context={"active_test": False},
         )
 
+    def test_ov_user_link_uses_each_contacts_nif(self):
+        self.erp_model("res.partner", records=[
+            {"id": 1, "vat": " ES12345678Z "}, {"id": 2, "vat": "X1234567L"},
+            {"id": 3, "vat": False}, {"id": 4, "vat": "es "}, {"id": 5, "vat": "A&B"},
+        ])
+        self.erp_model("giscedata.polissa")
+        base = "https://oficinavirtual.test/et/auth/user"
+        for url in (base, base + "/", "", "javascript:alert(1)", base + "?q=old"):
+            with self.subTest(url=url):
+                self.params.set_param("helpdesk_contract_lookup.ov_user_url", url)
+                results = self.service._build_partner_summary(self.client, [1, 2, 3, 4, 5], 20)
+                expected = [""] * 5
+                if url in (base, base + "/"):
+                    expected = [base + "/?q=12345678Z", base + "/?q=X1234567L", "", "", base + "/?q=A%26B"]
+                self.assertEqual([partner["ov_user_url"] for partner in results], expected)
+
     def test_partner_summary_groups_contracts_and_deduplicates_phones(self):
         partner_model = self.erp_model("res.partner", records=[{
             "id": 42, "name": "Example", "www_phone": "900000000", "www_mobile": "900000000",

@@ -24,3 +24,8 @@ class ResConfigSettings(models.TransientModel):
         string="ERP Invoice URL Template",
         config_parameter="helpdesk_contract_lookup.erp_invoice_url_template",
     )
+
+    helpdesk_contract_lookup_ov_user_url = fields.Char(
+        string="Oficina Virtual User Search URL",
+        config_parameter="helpdesk_contract_lookup.ov_user_url",
+    )

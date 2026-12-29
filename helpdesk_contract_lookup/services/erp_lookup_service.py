@@ -1,4 +1,6 @@
 import logging
+from urllib.parse import urlencode, urlsplit
+
 from erppeek import Client
 
 from odoo import _, models, tools
@@ -182,6 +184,23 @@ class HelpdeskContractLookupService(models.AbstractModel):
 
     def _get_param(self, key, default=False):
         return self.env["ir.config_parameter"].sudo().get_param(key, default)
+
+    @staticmethod
+    def _normalize_nif(vat):
+        value = (vat or "").strip()
+        return value[2:].strip() if value.upper().startswith("ES") else value
+
+    def _get_ov_user_url(self):
+        base = (self._get_param("helpdesk_contract_lookup.ov_user_url", "") or "").strip()
+        if not base:
+            return ""
+        try:
+            url = urlsplit(base)
+        except ValueError:
+            return ""
+        if url.scheme not in ("http", "https") or not url.hostname or "?" in base or "#" in base:
+            return ""
+        return base.rstrip("/") + "/"
 
     def _build_erp_partner_url(self, res_id):
         template = self._get_param("helpdesk_contract_lookup.erp_partner_url_template", "") or ""
@@ -487,9 +506,11 @@ class HelpdeskContractLookupService(models.AbstractModel):
                 if rel_value and rel_value[0] in partner_contracts:
                     partner_contracts[rel_value[0]][contract_number] = contract_data
 
+        ov_user_url = self._get_ov_user_url()
         result = []
         for partner in partners:
             partner_id = partner["id"]
+            nif = self._normalize_nif(partner.get("vat"))
             partner_phones = list(dict.fromkeys(
                 x for x in [partner.get("www_phone"), partner.get("www_mobile")] if x
             ))
@@ -508,6 +529,7 @@ class HelpdeskContractLookupService(models.AbstractModel):
                     "postalcode": partner.get("www_zip") or "",
                     "state": (partner.get("www_provincia") or [False, {}])[1].get("name", "") if partner.get("www_provincia") else "",
                     "ov": bool(partner.get("empowering_token")),
+                    "ov_user_url": ov_user_url + "?" + urlencode({"q": nif}) if ov_user_url and nif else "",
                     "erp_url": self._build_erp_partner_url(partner_id),
                     "lang": partner.get("lang") or "",
                     "lang_label": self._language_label(partner.get("lang")),

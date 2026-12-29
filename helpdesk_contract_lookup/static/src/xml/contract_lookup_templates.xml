@@ -77,6 +77,10 @@
                                                 t-on-click="() => this.openPartnerInOdoo(partner.id, partner.name, partner.vat, partner.email, partner.primary_phone, partner.lang)">
                                                 <i class="fa fa-user me-1"/>Open in Odoo
                                             </button>
+                                            <a t-if="partner.ov_user_url" t-att-href="partner.ov_user_url"
+                                                target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary py-0">
+                                                <i class="fa fa-external-link me-1"/>Segrest Oficina Virtual
+                                            </a>
                                             <button type="button" class="btn btn-sm btn-outline-primary py-0"
                                                 t-att-disabled="state.preparingTicket"
                                                 t-on-click="() => this.createTicket(partner)">

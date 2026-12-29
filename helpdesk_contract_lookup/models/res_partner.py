@@ -7,9 +7,7 @@ class ResPartner(models.Model):
     def action_open_contract_lookup(self):
         self.ensure_one()
 
-        vat_value = (self.vat or "").strip()
-        if vat_value.upper().startswith("ES"):
-            vat_value = vat_value[2:]
+        vat_value = self.env["helpdesk.contract.lookup.service"]._normalize_nif(self.vat)
 
         for field, raw_value in (
             ("partner_id", self.som_erp_id),
