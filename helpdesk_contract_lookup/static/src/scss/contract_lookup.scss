@@ -22,6 +22,19 @@
         font-size: 0.9rem;
     }
 
+    .o-lookup-external {
+        color: #206338;
+        background-color: #eaf8ed;
+        border-color: #48885b;
+
+        &:hover,
+        &:focus-visible {
+            color: white;
+            background-color: #286c40;
+            border-color: #286c40;
+        }
+    }
+
     .o-contract-alternate {
         background-color: #e8f4fd;
     }
