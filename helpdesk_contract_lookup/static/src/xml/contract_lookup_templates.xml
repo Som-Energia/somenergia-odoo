@@ -143,8 +143,14 @@
                                             </thead>
                                             <tbody>
                                                 <t t-foreach="partner.contracts" t-as="contract" t-key="contract.number">
-                                                    <tr t-att-style="contract_index % 2 !== 0 ? 'background-color: #e8f4fd;' : ''"
-                                                        t-att-class="(state.selectedContractByPartner[partner.id] || {}).contract_id === contract.contract_id ? 'table-primary' : ''"
+                                                    <t t-set="isTerminated" t-value="contract.state === 'baixa'"/>
+                                                    <t t-set="isSelected" t-value="(state.selectedContractByPartner[partner.id] || {}).contract_id === contract.contract_id"/>
+                                                    <t t-set="rowClass" t-value="{
+                                                        'table-primary': isSelected,
+                                                        'o-contract-terminated': !isSelected and isTerminated,
+                                                        'o-contract-alternate': !isSelected and !isTerminated and contract_index % 2
+                                                    }"/>
+                                                    <tr t-att-class="rowClass"
                                                         t-on-click="() => this.selectContract(partner.id, contract)"
                                                         t-on-focusin="() => this.selectContract(partner.id, contract)">
                                                         <td colspan="4" class="py-1 px-3">
@@ -163,17 +169,16 @@
                                                                 <span><strong>Tarifa:</strong> <t t-esc="contract.tarifa || '—'"/></span>
                                                                 <span><strong>IBAN:</strong> <t t-esc="contract.iban || '—'"/></span>
                                                                 <span><strong>Start:</strong> <t t-esc="contract.start_date || '—'"/></span>
-                                                                <span t-if="contract.end_date"><strong>End:</strong> <t t-esc="contract.end_date"/></span>
+                                                                <span t-if="contract.end_date" t-att-class="isTerminated ? 'o-contract-warning' : ''"><strong>End:</strong> <t t-esc="contract.end_date"/></span>
                                                             </div>
                                                         </td>
                                                     </tr>
-                                                    <tr t-att-style="contract_index % 2 !== 0 ? 'background-color: #e8f4fd;' : ''"
+                                                    <tr t-att-class="rowClass"
                                                         tabindex="0"
-                                                        t-att-aria-selected="(state.selectedContractByPartner[partner.id] || {}).contract_id === contract.contract_id ? 'true' : 'false'"
-                                                        t-att-class="(state.selectedContractByPartner[partner.id] || {}).contract_id === contract.contract_id ? 'table-primary' : ''"
+                                                        t-att-aria-selected="isSelected ? 'true' : 'false'"
                                                         t-on-click="() => this.selectContract(partner.id, contract)"
                                                         t-on-focusin="() => this.selectContract(partner.id, contract)">
-                                                         <td>
+                                                        <td t-att-class="isTerminated ? 'o-contract-warning' : ''">
                                                             <t t-if="contract.contract_url">
                                                                 <a t-att-href="contract.contract_url" target="_blank" class="text-decoration-none">
                                                                     <t t-esc="contract.number"/>
@@ -188,7 +193,12 @@
                                                             <div class="small"><t t-esc="contract.cups"/></div>
                                                             <div class="text-muted o-contract-secondary-text"><t t-esc="contract.cups_address"/></div>
                                                         </td>
-                                                        <td><t t-esc="contract.state"/></td>
+                                                        <td>
+                                                            <span t-if="isTerminated" class="badge o-contract-terminated-badge">
+                                                                <i class="fa fa-exclamation-triangle me-1" aria-hidden="true"/>BAIXA
+                                                            </span>
+                                                            <t t-else="" t-esc="contract.state"/>
+                                                        </td>
                                                          <td>
                                                             <div class="d-flex gap-1 flex-wrap align-items-center">
                                                                 <t t-if="phonecallId">

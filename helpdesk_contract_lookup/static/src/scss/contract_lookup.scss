@@ -22,6 +22,25 @@
         font-size: 0.9rem;
     }
 
+    .o-contract-alternate {
+        background-color: #e8f4fd;
+    }
+
+    .o-contract-terminated {
+        background-color: #fff0f0;
+    }
+
+    .o-contract-warning,
+    .o-contract-warning a {
+        color: #a11925;
+        font-weight: bold;
+    }
+
+    .o-contract-terminated-badge {
+        background-color: #a11925;
+        color: white;
+    }
+
     .o-contract-secondary-text {
         font-size: 0.95rem;
     }

@@ -261,7 +261,10 @@ class TestLookupHttp(HttpCase):
         before = self.env["helpdesk.ticket"].search_count([])
         result = {"status": "ok", "count": 1, "partners": [{
             "id": 987654322, "name": "Contract holder", "phones": [],
-            "contracts": [{"contract_id": 5, "number": "C005"}],
+            "contracts": [
+                {"contract_id": 4, "number": "C004", "state": "activa"},
+                {"contract_id": 5, "number": "C005", "state": "baixa", "end_date": "2026-01-31"},
+            ],
         }]}
         with patch.object(service, "_get_erp_client", return_value=self.contract_erp_client()), \
                 patch.object(service, "search", return_value=result) as search:
@@ -298,7 +301,13 @@ class TestLookupHttp(HttpCase):
                     await waitFor(input, false);
                     await waitFor('[name="partner_id"] .o_external_button');
                     (await waitFor(contract)).click();
-                    (await waitFor(".modal table .o_lookup_select")).click();
+                    const badge = await waitFor(".modal table .o-contract-terminated-badge");
+                    const row = badge.closest("tr");
+                    if (!row.textContent.includes("C005") || !badge.textContent.includes("BAIXA")
+                        || document.querySelectorAll(".modal table .o-contract-terminated-badge").length !== 1) {
+                        throw new Error("Incorrect contract status warning");
+                    }
+                    row.querySelector(".o_lookup_select").click();
                     await waitFor(input, false);
                     await waitFor('[name="som_erp_contract_id"] .o_external_button');
                     if (name.value !== "Unsaved subject") throw new Error("Lost draft");
