@@ -81,6 +81,10 @@
                                                 target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary py-0">
                                                 <i class="fa fa-external-link me-1"/>Segrest Oficina Virtual
                                             </a>
+                                            <a t-if="partner.freescout_url" t-att-href="partner.freescout_url"
+                                                target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary py-0">
+                                                <i class="fa fa-external-link me-1"/>Cercar a FreeScout
+                                            </a>
                                             <button type="button" class="btn btn-sm btn-outline-primary py-0"
                                                 t-att-disabled="state.preparingTicket"
                                                 t-on-click="() => this.createTicket(partner)">

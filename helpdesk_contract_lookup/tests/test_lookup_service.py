@@ -179,6 +179,21 @@ class TestLookupService(TransactionCase):
                     expected = [base + "/?q=12345678Z", base + "/?q=X1234567L", "", "", base + "/?q=A%26B"]
                 self.assertEqual([partner["ov_user_url"] for partner in results], expected)
 
+    def test_freescout_search_uses_each_contacts_email(self):
+        self.erp_model("res.partner", records=[
+            {"id": 1, "www_email": " mail.persona@example.es "},
+            {"id": 2, "www_email": "agent+sales@example.es"},
+            {"id": 3, "www_email": " "}, {"id": 4, "www_email": False},
+        ])
+        self.erp_model("giscedata.polissa")
+        base = "https://freescout.test/search"
+        links = [base + "?q=mail.persona@example.es", base + "?q=agent%2Bsales@example.es", "", ""]
+        for url, expected in ((base, links), (base + "/", links), ("", [""] * 4), (base + "?q=old", [""] * 4)):
+            with self.subTest(url=url):
+                self.params.set_param("helpdesk_contract_lookup.freescout_search_url", url)
+                results = self.service._build_partner_summary(self.client, [1, 2, 3, 4], 20)
+                self.assertEqual([partner["freescout_url"] for partner in results], expected)
+
     def test_partner_summary_groups_contracts_and_deduplicates_phones(self):
         partner_model = self.erp_model("res.partner", records=[{
             "id": 42, "name": "Example", "www_phone": "900000000", "www_mobile": "900000000",
