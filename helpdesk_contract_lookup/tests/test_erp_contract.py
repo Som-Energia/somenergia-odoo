@@ -126,6 +126,24 @@ class TestLookupErpContract(TransactionCase):
         unrelated.write({"som_erp_contract_id": contract.id})
         self.assertEqual(unrelated.partner_id, holder)
 
+    def test_ticket_form_clears_only_incompatible_contracts(self):
+        holder, contract, _data = self.service._prepare_local_contract(456700)
+        other = self.env["res.partner"].create({"name": "Other contact"})
+        form = Form(self.env["helpdesk.ticket"].with_user(self.agent))
+        form.name = "Draft ticket"
+        form.description = "<p>Test</p>"
+        form.partner_id = other
+        form.som_erp_contract_id = contract
+        self.assertEqual(form.partner_id, holder)
+        form.partner_id = holder
+        self.assertEqual(form.som_erp_contract_id, contract)
+        ticket = form.save()
+        with Form(ticket) as edit:
+            edit.partner_id = other
+            self.assertFalse(edit.som_erp_contract_id)
+        self.assertEqual(ticket.partner_id, other)
+        self.assertFalse(ticket.som_erp_contract_id)
+
     def test_ticket_counts_and_navigation_obey_rules(self):
         holder, contract, _data = self.service._prepare_local_contract(456700)
         tickets = self.env["helpdesk.ticket"].create([

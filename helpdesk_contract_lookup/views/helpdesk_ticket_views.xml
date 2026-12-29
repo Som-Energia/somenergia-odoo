@@ -5,8 +5,11 @@
         <field name="model">helpdesk.ticket</field>
         <field name="inherit_id" ref="helpdesk_mgmt.ticket_view_form"/>
         <field name="arch" type="xml">
+            <field name="partner_id" position="attributes">
+                <attribute name="widget">contact_lookup_many2one</attribute>
+            </field>
             <field name="partner_id" position="after">
-                <field name="som_erp_contract_id"
+                <field name="som_erp_contract_id" widget="contact_lookup_many2one"
                     domain="[('partner_id', '!=', False)]"
                     options="{'no_create': True, 'no_create_edit': True}"
                     groups="odoo_callinfo.group_erp_contract_user"/>

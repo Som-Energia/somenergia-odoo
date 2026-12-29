@@ -5,7 +5,7 @@ import { Component, onWillStart, useState } from "@odoo/owl";
 import { useService } from "@web/core/utils/hooks";
 import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates";
 
-class ContractLookupAction extends Component {
+export class ContractLookupAction extends Component {
     setup() {
         this.notification = useService("notification");
         this.rpc = useService("rpc");
@@ -41,8 +41,10 @@ class ContractLookupAction extends Component {
             ticketCountErrorsByPartner: {},
         });
         onWillStart(async () => {
-            const viewRes = await this.rpc("/helpdesk_contract_lookup/phonecall_form_view_id", {});
-            this.phonecallFormViewId = viewRes.view_id || false;
+            if (!this.selectionMode) {
+                const viewRes = await this.rpc("/helpdesk_contract_lookup/phonecall_form_view_id", {});
+                this.phonecallFormViewId = viewRes.view_id || false;
+            }
             if (this.state.value.trim()) {
                 await this.onSearch();
             }
@@ -88,7 +90,7 @@ class ContractLookupAction extends Component {
             const result = await this._rpcSearch();
             this.state.result = result;
             // Fetch only counts until the user opens a partner's Tickets tab.
-            if (result && result.partners) {
+            if (!this.selectionMode && result && result.partners) {
                 for (const partner of result.partners) {
                     this.loadPartnerPhonecalls(partner.id);
                 }
@@ -438,6 +440,7 @@ class ContractLookupAction extends Component {
     }
 
     selectContract(partnerId, contract) {
+        if (this.selectionMode) return;
         const selected = this.state.selectedContractByPartner[partnerId];
         if ((selected && selected.contract_id) === (contract && contract.contract_id)) return;
         if (contract) {

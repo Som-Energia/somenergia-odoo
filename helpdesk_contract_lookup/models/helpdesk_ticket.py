@@ -19,6 +19,11 @@ class HelpdeskTicket(models.Model):
         if self.som_erp_contract_id:
             self.partner_id = self.som_erp_contract_id.partner_id
 
+    @api.onchange("partner_id")
+    def _onchange_contract_holder(self):
+        if self.som_erp_contract_id and self.partner_id != self.som_erp_contract_id.partner_id:
+            self.som_erp_contract_id = False
+
     def _contract_partner_values(self, values):
         values = dict(values)
         if values.get("som_erp_contract_id"):

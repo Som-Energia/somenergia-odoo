@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="helpdesk_contract_lookup.ContractLookupAction" owl="1">
-        <div class="o_helpdesk_contract_lookup p-4" style="height: calc(100vh - 110px); overflow-y: auto;">
+        <div class="o_helpdesk_contract_lookup p-4" t-att-style="selectionMode ? '' : 'height: calc(100vh - 110px); overflow-y: auto;'">
             <div t-if="callInfo" class="alert alert-info d-flex gap-3 align-items-center mb-2">
                 <i class="fa fa-phone"/>
                 <span><strong>Phone:</strong> <t t-esc="callInfo.phone"/></span>
@@ -59,12 +59,16 @@
                         <div class="card-body">
                             <div class="row g-0">
                                 <!-- Left column: partner info + contracts (70%) -->
-                                <div class="col-12 col-xl-8 pe-xl-3">
+                                <div class="col-12" t-att-class="selectionMode ? '' : 'col-xl-8 pe-xl-3'">
                                     <h5 class="card-title mb-1">
                                         <t t-esc="partner.name"/>
                                         <span t-if="state.linkedPartnerId === partner.id" class="badge bg-success ms-2">Linked</span>
                                         <span t-if="partner.ov" class="badge bg-info ms-2">OV</span>
-                                        <div class="d-inline-flex gap-2 ms-2 align-middle">
+                                        <button t-if="selectionMode === 'partner'" type="button"
+                                            class="btn btn-primary btn-sm ms-2 o_lookup_select"
+                                            t-att-disabled="state.preparingTicket"
+                                            t-on-click="() => this.selectResult(partner)">Select</button>
+                                        <div t-if="!selectionMode" class="d-inline-flex gap-2 ms-2 align-middle">
                                             <a t-if="partner.erp_url" t-att-href="partner.erp_url" target="_blank" class="btn btn-sm btn-outline-secondary py-0">
                                                 <i class="fa fa-external-link me-1"/>Open in ERP
                                             </a>
@@ -118,7 +122,7 @@
                                                                 <i class="fa fa-link"/> <i class="fa fa-phone"/> <i class="fa fa-external-link"/>
                                                             </button>
                                                         </div>
-                                        <div t-else="" class="d-flex gap-2">
+                                        <div t-elif="!selectionMode" class="d-flex gap-2">
                                             <button
                                                 class="btn btn-sm btn-success"
                                                 t-on-click="() => this.registerIncomingCall(partner.id, partner.name, partner.vat, partner.primary_phone, partner.email, null, partner.lang)">
@@ -201,11 +205,15 @@
                                                                         <i class="fa fa-link"/> <i class="fa fa-phone"/> <i class="fa fa-external-link"/>
                                                                     </button>
                                                                 </t>
-                                                                <button t-else="" type="button" class="btn btn-sm btn-success"
+                                                                <button t-elif="!selectionMode" type="button" class="btn btn-sm btn-success"
                                                                     t-on-click="() => this.registerContractCall(partner, contract)">
                                                                     <i class="fa fa-phone me-1"/>Register In Call
                                                                 </button>
-                                                                <button
+                                                                <button t-if="selectionMode === 'contract'" type="button"
+                                                                    class="btn btn-primary btn-sm o_lookup_select"
+                                                                    t-att-disabled="state.preparingTicket || !contract.contract_id"
+                                                                    t-on-click.stop="() => this.selectResult(partner, contract)">Select</button>
+                                                                <button t-if="!selectionMode"
                                                                     type="button" class="btn btn-sm btn-outline-primary"
                                                                     t-att-disabled="state.preparingTicket"
                                                                     t-on-click="() => this.createTicket(partner, contract)">
@@ -364,7 +372,7 @@
                                 </div>
 
                                 <!-- Right column: partner history -->
-                                <div class="col-12 col-xl-4 border-xl-start ps-xl-3 mt-3 mt-xl-0">
+                                <div t-if="!selectionMode" class="col-12 col-xl-4 border-xl-start ps-xl-3 mt-3 mt-xl-0">
                                     <div class="nav nav-tabs mb-2" role="tablist" aria-label="Partner history">
                                         <button type="button" role="tab"
                                             t-att-class="'nav-link ' + ((state.historyTabByPartner[partner.id] || 'calls') === 'calls' ? 'active' : '')"

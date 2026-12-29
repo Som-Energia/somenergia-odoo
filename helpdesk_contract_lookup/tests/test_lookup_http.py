@@ -253,6 +253,69 @@ class TestLookupHttp(HttpCase):
         self.assertEqual(self.env["helpdesk.ticket"].search_count([]), before)
         self.assertFalse(self.env["som.erp.contract"].search([("erp_id", "=", 5)]))
 
+    def test_select_contact_and_contract_on_unsaved_ticket(self):
+        service = type(self.env["helpdesk.contract.lookup.service"])
+        action = self.env["ir.actions.act_window"].create({
+            "name": "New ticket", "res_model": "helpdesk.ticket", "view_mode": "form",
+        })
+        before = self.env["helpdesk.ticket"].search_count([])
+        result = {"status": "ok", "count": 1, "partners": [{
+            "id": 987654322, "name": "Contract holder", "phones": [],
+            "contracts": [{"contract_id": 5, "number": "C005"}],
+        }]}
+        with patch.object(service, "_get_erp_client", return_value=self.contract_erp_client()), \
+                patch.object(service, "search", return_value=result) as search:
+            self.browser_js(
+                f"/web#action={action.id}",
+                """
+                (async () => {
+                    const waitFor = async (selector, present = true) => {
+                        for (let i = 0; i < 200; i++) {
+                            const el = document.querySelector(selector);
+                            if (Boolean(el) === present) return el;
+                            await new Promise(resolve => setTimeout(resolve, 50));
+                        }
+                        throw new Error("Unexpected visibility: " + selector);
+                    };
+                    const type = (input, value) => {
+                        input.value = value;
+                        input.dispatchEvent(new Event("input", { bubbles: true }));
+                        input.dispatchEvent(new Event("change", { bubbles: true }));
+                    };
+                    const name = await waitFor('.o_field_widget[name="name"] input');
+                    type(name, "Unsaved subject");
+                    const contact = '[name="partner_id"] .o_lookup_open';
+                    const contract = '[name="som_erp_contract_id"] .o_lookup_open';
+                    (await waitFor(contract)).click();
+                    const input = ".modal .o_helpdesk_contract_lookup input";
+                    if ((await waitFor(input)).value) throw new Error("Expected empty search");
+                    (await waitFor(".modal-footer .btn-secondary")).click();
+                    await waitFor(input, false);
+                    (await waitFor(contact)).click();
+                    type(await waitFor(input), "600000001");
+                    (await waitFor(".modal .o_helpdesk_contract_lookup button.btn-primary")).click();
+                    (await waitFor(".modal .card-title .o_lookup_select")).click();
+                    await waitFor(input, false);
+                    await waitFor('[name="partner_id"] .o_external_button');
+                    (await waitFor(contract)).click();
+                    (await waitFor(".modal table .o_lookup_select")).click();
+                    await waitFor(input, false);
+                    await waitFor('[name="som_erp_contract_id"] .o_external_button');
+                    if (name.value !== "Unsaved subject") throw new Error("Lost draft");
+                    await waitFor(".o_form_dirty");
+                    (await waitFor(".o_form_button_cancel")).click();
+                    await waitFor(".o_form_dirty", false);
+                    console.log("test successful");
+                })().catch(error => console.error(error.message));
+                """,
+                login=self.agent.login,
+                timeout=60,
+            )
+        self.assertEqual([call.kwargs["value"] for call in search.call_args_list], [
+            "600000001", "987654322",
+        ])
+        self.assertEqual(self.env["helpdesk.ticket"].search_count([]), before)
+
     def test_prepare_ticket_requires_authentication_and_valid_parameters(self):
         self.assertIn("error", self.rpc("prepare_ticket", partner_id=987654322))
         self.login_agent()
